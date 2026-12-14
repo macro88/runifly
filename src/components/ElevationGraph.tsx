@@ -58,7 +58,8 @@ function appendSongStarts(
   routeKilometres: number,
   width: number,
   height: number,
-  color: string
+  lineColor: string,
+  labelColor: string
 ) {
   if (!(width > 0) || !(height > 0)) return;
 
@@ -93,7 +94,7 @@ function appendSongStarts(
       .attr("x2", line.x)
       .attr("y1", 0)
       .attr("y2", height)
-      .attr("stroke", color)
+      .attr("stroke", lineColor)
       .attr("stroke-width", 1)
       .style("transition", "none");
 
@@ -103,7 +104,7 @@ function appendSongStarts(
       .attr("class", "songStartLabel")
       .attr("x", line.x + labelOffsetX)
       .attr("y", labelOffsetY)
-      .attr("fill", color)
+      .attr("fill", labelColor)
       .attr("dominant-baseline", "text-before-edge")
       .style("font-variant-numeric", "tabular-nums")
       .style("transition", "none")
@@ -183,13 +184,15 @@ export const ElevationGraph: React.FC = () => {
       routeKilometres,
       width,
       height,
-      token.colorTextTertiary
+      token.colorTextTertiary,
+      token.colorTextSecondary
     );
   }, [
     chartData,
     routeKilometres,
     songs,
     token.colorPrimary,
+    token.colorTextSecondary,
     token.colorTextTertiary,
   ]);
 

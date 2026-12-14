@@ -139,6 +139,24 @@ describe("song start lines", () => {
     expect(previousTight.map((line) => line.label)).toEqual([null, null, "4"]);
   });
 
+  it("skips a start past the end of the course and keeps one on the right edge", () => {
+    const lines = songStartLines(
+      [
+        { kilometre: 0.6, number: 2, key: "inside" },
+        { kilometre: 4, number: 3, key: "end" },
+        { kilometre: 4.2, number: 4, key: "past" },
+      ],
+      4,
+      400,
+      widthOf
+    );
+
+    expect(lines).toEqual([
+      { x: 60, keys: ["inside"], label: "2" },
+      { x: 400, keys: ["end"], label: "3" },
+    ]);
+  });
+
   it("returns no lines when the plot has no width", () => {
     expect(
       songStartLines([{ kilometre: 1, number: 2, key: "a" }], 4, 0, widthOf)

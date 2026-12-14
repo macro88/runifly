@@ -57,8 +57,9 @@ export type SongStartLine = {
 
 const labelClearancePx = 6;
 
-// One line per pixel column. Kilometre 0 is not a start mark. A label is kept
-// only when both neighbouring marks leave room for that label plus 6px.
+// One line per pixel column. Kilometre 0 is not a start mark, and neither is a
+// start past the end of the course. A label is kept only when both neighbouring
+// marks leave room for that label plus 6px.
 export function songStartLines(
   starts: SongStartInput[],
   routeKilometres: number,
@@ -69,7 +70,7 @@ export function songStartLines(
 
   const groups = new Map<number, { x: number; keys: string[]; number: number }>();
   for (const start of starts) {
-    if (!(start.kilometre > 0) || !Number.isFinite(start.kilometre)) continue;
+    if (!(start.kilometre > 0) || start.kilometre > routeKilometres) continue;
     const x = kilometreX(start.kilometre, routeKilometres, width);
     if (!Number.isFinite(x)) continue;
     const pixel = Math.round(x);
