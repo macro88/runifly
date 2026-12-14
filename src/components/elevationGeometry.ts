@@ -42,3 +42,64 @@ export function kilometreX(
   if (!(routeKilometres > 0)) return 0;
   return (kilometre / routeKilometres) * width;
 }
+
+export type SongStartInput = {
+  kilometre: number;
+  number: number;
+  key: string;
+};
+
+export type SongStartLine = {
+  x: number;
+  keys: string[];
+  label: string | null;
+};
+
+const labelClearancePx = 6;
+
+// One line per pixel column. Kilometre 0 is not a start mark, and neither is a
+// start past the end of the course. A label is kept only when both neighbouring
+// marks leave room for that label plus 6px.
+export function songStartLines(
+  starts: SongStartInput[],
+  routeKilometres: number,
+  width: number,
+  labelWidth: (label: string) => number
+): SongStartLine[] {
+  if (!(routeKilometres > 0) || !(width > 0)) return [];
+
+  const groups = new Map<number, { x: number; keys: string[]; number: number }>();
+  for (const start of starts) {
+    if (!(start.kilometre > 0) || start.kilometre > routeKilometres) continue;
+    const x = kilometreX(start.kilometre, routeKilometres, width);
+    if (!Number.isFinite(x)) continue;
+    const pixel = Math.round(x);
+    const existing = groups.get(pixel);
+    if (existing) {
+      existing.keys.push(start.key);
+      continue;
+    }
+    groups.set(pixel, { x, keys: [start.key], number: start.number });
+  }
+
+  const lines = [...groups.entries()]
+    .sort((left, right) => left[0] - right[0])
+    .map(([, group]) => ({
+      x: group.x,
+      keys: group.keys,
+      label: group.keys.length === 1 ? String(group.number) : null,
+    }));
+
+  return lines.map((line, index) => {
+    if (line.label === null) return line;
+    const room = labelWidth(line.label) + labelClearancePx;
+    const previous =
+      index > 0 ? line.x - lines[index - 1].x : Number.POSITIVE_INFINITY;
+    const next =
+      index < lines.length - 1
+        ? lines[index + 1].x - line.x
+        : Number.POSITIVE_INFINITY;
+    if (previous >= room && next >= room) return line;
+    return { ...line, label: null };
+  });
+}
