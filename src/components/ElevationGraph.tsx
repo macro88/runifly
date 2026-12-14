@@ -9,6 +9,7 @@ import {
   courseKilometres,
   elevationSamples,
   kilometreX,
+  songStartLines,
   wholeKilometreTicks,
   type ElevationSample,
 } from "./elevationGeometry";
@@ -21,6 +22,109 @@ const setupSvg = (svgRef: React.RefObject<SVGSVGElement | null>) => {
     .style("overflow", "visible");
 };
 const margin = { top: 10, right: 0, bottom: 10, left: 10 };
+const labelOffsetX = 3;
+const labelOffsetY = 4;
+
+type ChartSvg = d3.Selection<SVGSVGElement | null, unknown, null, undefined>;
+
+function measureLabel(
+  svg: ChartSvg,
+  label: string,
+  fontSize: string | undefined,
+  fontFamily: string | undefined
+): number {
+  const probe = svg
+    .append("text")
+    .style("font-variant-numeric", "tabular-nums")
+    .text(label);
+  if (fontSize) probe.attr("font-size", fontSize);
+  if (fontFamily) probe.attr("font-family", fontFamily);
+  const node = probe.node();
+  let width = 0;
+  try {
+    if (node && typeof node.getComputedTextLength === "function") {
+      width = node.getComputedTextLength();
+    }
+  } catch {
+    width = 0;
+  }
+  probe.remove();
+  return Number.isFinite(width) ? width : 0;
+}
+
+function appendSongStarts(
+  svg: ChartSvg,
+  songs: RuniflySong[],
+  routeKilometres: number,
+  width: number,
+  height: number,
+  color: string
+) {
+  if (!(width > 0) || !(height > 0)) return;
+
+  const tick = svg.select<SVGTextElement>(".tick text").node();
+  const tickStyle = tick ? window.getComputedStyle(tick) : null;
+  const fontSize = tickStyle?.fontSize || undefined;
+  const fontFamily = tickStyle?.fontFamily || undefined;
+  const lines = songStartLines(
+    songs.map((song, index) => ({
+      kilometre: song.lapFrom,
+      number: index + 1,
+      key: song.key,
+    })),
+    routeKilometres,
+    width,
+    (label) => measureLabel(svg, label, fontSize, fontFamily)
+  );
+  if (lines.length === 0) return;
+
+  const group = svg
+    .append("g")
+    .attr("class", "songStarts")
+    .attr("transform", `translate(${margin.left},${margin.top})`)
+    .style("pointer-events", "none");
+
+  for (const line of lines) {
+    group
+      .append("line")
+      .attr("class", "songStartLine")
+      .attr("data-song-keys", line.keys.join("\n"))
+      .attr("x1", line.x)
+      .attr("x2", line.x)
+      .attr("y1", 0)
+      .attr("y2", height)
+      .attr("stroke", color)
+      .attr("stroke-width", 1)
+      .style("transition", "none");
+
+    if (line.label === null) continue;
+    const text = group
+      .append("text")
+      .attr("class", "songStartLabel")
+      .attr("x", line.x + labelOffsetX)
+      .attr("y", labelOffsetY)
+      .attr("fill", color)
+      .attr("dominant-baseline", "text-before-edge")
+      .style("font-variant-numeric", "tabular-nums")
+      .style("transition", "none")
+      .text(line.label);
+    if (fontSize) text.attr("font-size", fontSize);
+    if (fontFamily) text.attr("font-family", fontFamily);
+  }
+}
+
+function paintSongStartLines(
+  svg: ChartSvg,
+  hoveredKey: string | undefined,
+  active: string,
+  rest: string
+) {
+  svg.selectAll<SVGLineElement, unknown>(".songStartLine").attr("stroke", function () {
+    const keys = (this.getAttribute("data-song-keys") ?? "").split("\n");
+    const hit = hoveredKey !== undefined && keys.includes(hoveredKey);
+    return hit ? active : rest;
+  });
+}
 
 export const ElevationGraph: React.FC = () => {
   const { token } = useToken();
@@ -29,91 +133,6 @@ export const ElevationGraph: React.FC = () => {
   const { gpx } = useCourseContext();
   const chartData = useMemo(() => elevationSamples(gpx.points), [gpx]);
   const routeKilometres = courseKilometres(gpx.points);
-
-  useEffect(() => {
-    const { svg, width, height } = getChart(svgRef, routeKilometres, chartData);
-
-    if (!svgRef.current) return;
-
-    if (!hoveredSong) {
-      // Hide the rectangle when the mouse is not over the graph
-      d3.select(svgRef.current).select(".hoveredSongRect").attr("width", 0);
-
-      // Hide the callout when the mouse is not over the graph
-      d3.select(svgRef.current)
-        .select(".hoveredCallout")
-        .style("display", "none");
-
-      return;
-    }
-
-    // Hide the rectangle when the mouse is not over the graph
-    d3.select(svgRef.current).select(".hoveredSongRect").remove();
-    // Hide the callout when the mouse is not over the graph
-    d3.select(svgRef.current).select(".hoveredCallout").remove();
-
-    const from = kilometreX(hoveredSong.lapFrom, routeKilometres, width);
-    const to = kilometreX(hoveredSong.lapTo, routeKilometres, width);
-    const songRect = svg.append("rect").attr("class", "hoveredSongRect");
-    const callout = svg.append("foreignObject").attr("class", "hoveredCallout");
-    songRect
-      .attr("x", margin.left + from)
-      .attr("y", margin.top)
-      .attr("width", to - from)
-      .attr("height", height)
-      .attr("fill", "rgba(0, 0, 0, 0.5)");
-
-    callout
-      .attr("x", margin.left + to + 10)
-      .attr("y", margin.top)
-      .attr("width", 200)
-      .attr("height", 50)
-      .html(
-        `
-              <div style="display: flex; align-items: center; width='100%' ">
-                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 512 512">
-                  <path fill="${token.colorPrimary}" d="M256 80C149.9 80 62.4 159.4 49.6 262c9.4-3.8 19.6-6 30.4-6c26.5 0 48 21.5 48 48V432c0 26.5-21.5 48-48 48c-44.2 0-80-35.8-80-80V384 336 288C0 146.6 114.6 32 256 32s256 114.6 256 256v48 48 16c0 44.2-35.8 80-80 80c-26.5 0-48-21.5-48-48V304c0-26.5 21.5-48 48-48c10.8 0 21 2.1 30.4 6C449.6 159.4 362.1 80 256 80z"/>
-                </svg>
-                <span style="margin-left: 0.5rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; width: 100%">${hoveredSong.name}</span>
-              </div>
-            `
-      )
-      .style("display", null);
-  }, [hoveredSong, token.colorPrimary, routeKilometres, chartData]);
-
-  useEffect(() => {
-    const node = svgRef.current;
-    if (!node) return;
-
-    const { width } = getChart(svgRef, routeKilometres, chartData);
-
-    const onMouseMove = (event: MouseEvent) => {
-      const mouseX = d3.pointer(event, node)[0] - margin.left;
-      let newSong: RuniflySong | null = null;
-      for (const song of songs) {
-        const from = kilometreX(song.lapFrom, routeKilometres, width);
-        const to = kilometreX(song.lapTo, routeKilometres, width);
-        if (from <= mouseX && mouseX <= to) {
-          newSong = song;
-          break;
-        }
-      }
-      if (newSong && newSong !== hoveredSong) {
-        sethoveredSong(newSong);
-      }
-    };
-
-    const onMouseOut = () => {
-      sethoveredSong(undefined);
-    };
-
-    node.addEventListener("mousemove", onMouseMove);
-    node.addEventListener("mouseout", onMouseOut);
-    return () => {
-      node.removeEventListener("mousemove", onMouseMove);
-      node.removeEventListener("mouseout", onMouseOut);
-    };
-  }, [chartData, routeKilometres, hoveredSong, sethoveredSong, songs]);
 
   useEffect(() => {
     const { svg, xScale, height, yScale, width } = getChart(
@@ -157,7 +176,125 @@ export const ElevationGraph: React.FC = () => {
     const yAxis = d3.axisLeft(yScale).ticks(7);
     g.append("g").call(xAxis).attr("transform", `translate(0,${height})`);
     g.append("g").call(yAxis);
-  }, [chartData, routeKilometres, token.colorPrimary]);
+
+    appendSongStarts(
+      svg,
+      songs,
+      routeKilometres,
+      width,
+      height,
+      token.colorTextTertiary
+    );
+  }, [
+    chartData,
+    routeKilometres,
+    songs,
+    token.colorPrimary,
+    token.colorTextTertiary,
+  ]);
+
+  useEffect(() => {
+    const { svg, width, height } = getChart(svgRef, routeKilometres, chartData);
+
+    if (!svgRef.current) return;
+
+    const paint = () =>
+      paintSongStartLines(
+        svg,
+        hoveredSong?.key,
+        token.colorText,
+        token.colorTextTertiary
+      );
+
+    if (!hoveredSong) {
+      // Hide the rectangle when the mouse is not over the graph
+      d3.select(svgRef.current).select(".hoveredSongRect").attr("width", 0);
+
+      // Hide the callout when the mouse is not over the graph
+      d3.select(svgRef.current)
+        .select(".hoveredCallout")
+        .style("display", "none");
+
+      paint();
+      return;
+    }
+
+    // Hide the rectangle when the mouse is not over the graph
+    d3.select(svgRef.current).select(".hoveredSongRect").remove();
+    // Hide the callout when the mouse is not over the graph
+    d3.select(svgRef.current).select(".hoveredCallout").remove();
+
+    const from = kilometreX(hoveredSong.lapFrom, routeKilometres, width);
+    const to = kilometreX(hoveredSong.lapTo, routeKilometres, width);
+    const songRect = svg.insert("rect", ".songStarts").attr("class", "hoveredSongRect");
+    const callout = svg.append("foreignObject").attr("class", "hoveredCallout");
+    songRect
+      .attr("x", margin.left + from)
+      .attr("y", margin.top)
+      .attr("width", to - from)
+      .attr("height", height)
+      .attr("fill", "rgba(0, 0, 0, 0.5)");
+
+    callout
+      .attr("x", margin.left + to + 10)
+      .attr("y", margin.top)
+      .attr("width", 200)
+      .attr("height", 50)
+      .html(
+        `
+              <div style="display: flex; align-items: center; width='100%' ">
+                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 512 512">
+                  <path fill="${token.colorPrimary}" d="M256 80C149.9 80 62.4 159.4 49.6 262c9.4-3.8 19.6-6 30.4-6c26.5 0 48 21.5 48 48V432c0 26.5-21.5 48-48 48c-44.2 0-80-35.8-80-80V384 336 288C0 146.6 114.6 32 256 32s256 114.6 256 256v48 48 16c0 44.2-35.8 80-80 80c-26.5 0-48-21.5-48-48V304c0-26.5 21.5-48 48-48c10.8 0 21 2.1 30.4 6C449.6 159.4 362.1 80 256 80z"/>
+                </svg>
+                <span style="margin-left: 0.5rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; width: 100%">${hoveredSong.name}</span>
+              </div>
+            `
+      )
+      .style("display", null);
+    paint();
+  }, [
+    hoveredSong,
+    token.colorPrimary,
+    token.colorText,
+    token.colorTextTertiary,
+    routeKilometres,
+    chartData,
+    songs,
+  ]);
+
+  useEffect(() => {
+    const node = svgRef.current;
+    if (!node) return;
+
+    const { width } = getChart(svgRef, routeKilometres, chartData);
+
+    const onMouseMove = (event: MouseEvent) => {
+      const mouseX = d3.pointer(event, node)[0] - margin.left;
+      let newSong: RuniflySong | null = null;
+      for (const song of songs) {
+        const from = kilometreX(song.lapFrom, routeKilometres, width);
+        const to = kilometreX(song.lapTo, routeKilometres, width);
+        if (from <= mouseX && mouseX <= to) {
+          newSong = song;
+          break;
+        }
+      }
+      if (newSong && newSong !== hoveredSong) {
+        sethoveredSong(newSong);
+      }
+    };
+
+    const onMouseOut = () => {
+      sethoveredSong(undefined);
+    };
+
+    node.addEventListener("mousemove", onMouseMove);
+    node.addEventListener("mouseout", onMouseOut);
+    return () => {
+      node.removeEventListener("mousemove", onMouseMove);
+      node.removeEventListener("mouseout", onMouseOut);
+    };
+  }, [chartData, routeKilometres, hoveredSong, sethoveredSong, songs]);
 
   return <svg ref={svgRef} />;
 };

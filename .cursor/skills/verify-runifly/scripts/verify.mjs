@@ -605,6 +605,157 @@ async function readSongBand(page) {
   });
 }
 
+async function readStartMarks(page) {
+  return page.evaluate(() => {
+    const svg = document.querySelector(".course-viewer svg");
+    if (!svg) return null;
+    const plot = svg.querySelector("g");
+    const transform = plot ? plot.getAttribute("transform") || "" : "";
+    const margin = /translate\(\s*([-\d.]+)/.exec(transform);
+    const axis = plot ? plot.querySelector("g") : null;
+    const axisTransform = axis ? axis.getAttribute("transform") || "" : "";
+    const baseline = /translate\(\s*[-\d.]+,\s*([-\d.]+)/.exec(axisTransform);
+    const profile = svg.querySelector("path");
+    const lines = [...svg.querySelectorAll(".songStartLine")].map((line) => ({
+      x: Number(line.getAttribute("x1")),
+      y1: Number(line.getAttribute("y1")),
+      y2: Number(line.getAttribute("y2")),
+      stroke: line.getAttribute("stroke"),
+      width: line.getAttribute("stroke-width"),
+      dash: line.getAttribute("stroke-dasharray"),
+      transition: line.style.transition,
+    }));
+    const labels = [...svg.querySelectorAll(".songStartLabel")].map((label) => ({
+      text: (label.textContent || "").trim(),
+      x: Number(label.getAttribute("x")),
+      y: Number(label.getAttribute("y")),
+      fill: label.getAttribute("fill"),
+    }));
+    const order = [...svg.children].map(
+      (child) => child.getAttribute("class") || child.tagName.toLowerCase()
+    );
+    return {
+      svgWidth: svg.getBoundingClientRect().width,
+      marginLeft: margin ? Number(margin[1]) : null,
+      baseline: baseline ? Number(baseline[1]) : null,
+      profile: profile ? profile.getAttribute("stroke") : null,
+      lines,
+      labels,
+      order,
+    };
+  });
+}
+
+function expectedStartX(marks, kilometre, distanceKm) {
+  const plotWidth = marks.svgWidth - marks.marginLeft;
+  return (kilometre / distanceKm) * plotWidth;
+}
+
+async function assertSongStarts(page, expected, distanceKm) {
+  const marks = await readStartMarks(page);
+  if (!marks || marks.marginLeft === null || marks.baseline === null) {
+    throw fail("song start lines were not drawn");
+  }
+  const slack = 1.5;
+  for (const song of expected) {
+    const from = Number(song.km.split(" - ")[0]);
+    const x = expectedStartX(marks, from, distanceKm);
+    const line = marks.lines.find((item) => Math.abs(item.x - x) <= slack);
+    if (from === 0) {
+      if (line) throw fail(`${song.name} drew a start line at kilometre 0`);
+      continue;
+    }
+    if (!line) {
+      throw fail(
+        `${song.name} start line missing at ${x.toFixed(1)} px for km ${from}`
+      );
+    }
+    if (line.width !== "1" || line.dash) {
+      throw fail(`${song.name} start line was not a 1px solid stroke`);
+    }
+    if (line.y1 !== 0 || Math.abs(line.y2 - marks.baseline) > 0.5) {
+      throw fail(
+        `${song.name} start line ran ${line.y1}-${line.y2}, baseline is ${marks.baseline}`
+      );
+    }
+    if (line.transition !== "none") {
+      throw fail(`${song.name} start line transition was "${line.transition}"`);
+    }
+    if (line.stroke && line.stroke === marks.profile) {
+      throw fail(`${song.name} start line used the elevation colour`);
+    }
+  }
+  const numbers = expected
+    .map((song, index) => ({
+      text: String(index + 1),
+      from: Number(song.km.split(" - ")[0]),
+    }))
+    .filter((song) => song.from > 0);
+  const labelText = marks.labels.map((label) => label.text);
+  if (labelText.join(",") !== numbers.map((song) => song.text).join(",")) {
+    throw fail(
+      `start labels were ${labelText.join(", ") || "(none)"}, expected ${numbers
+        .map((song) => song.text)
+        .join(", ")}`
+    );
+  }
+  for (const label of marks.labels) {
+    if (label.y !== 4) throw fail(`start label ${label.text} y was ${label.y}`);
+    const line = marks.lines.find((item) => Math.abs(item.x + 3 - label.x) < 0.01);
+    if (!line) {
+      throw fail(`start label ${label.text} was not 3px to the right of its line`);
+    }
+  }
+  console.log(
+    `start lines: ${numbers
+      .map((song) => `${song.text} @ km ${song.from}`)
+      .join(", ")}; labels ${labelText.join(", ")}`
+  );
+}
+
+async function assertHoveredStartLine(page, song, distanceKm) {
+  const from = Number(song.km.split(" - ")[0]);
+  const marks = await readStartMarks(page);
+  if (!marks) throw fail(`${song.name} start lines disappeared while hovered`);
+  const bandAt = marks.order.indexOf("hoveredSongRect");
+  const linesAt = marks.order.indexOf("songStarts");
+  const calloutAt = marks.order.indexOf("hoveredCallout");
+  if (!(bandAt !== -1 && linesAt > bandAt && calloutAt > linesAt)) {
+    throw fail(`chart layer order was ${marks.order.join(", ")}`);
+  }
+  if (from === 0) {
+    const strokes = new Set(marks.lines.map((line) => line.stroke));
+    if (strokes.size > 1) {
+      throw fail(`${song.name} recoloured a start line from kilometre 0`);
+    }
+    return;
+  }
+  const x = expectedStartX(marks, from, distanceKm);
+  const line = marks.lines.find((item) => Math.abs(item.x - x) <= 1.5);
+  const others = marks.lines.filter((item) => item !== line);
+  if (!line || line.width !== "1") {
+    throw fail(`${song.name} hovered start line was missing`);
+  }
+  if (others.length && others.every((item) => item.stroke === line.stroke)) {
+    throw fail(`${song.name} start line did not darken while hovered`);
+  }
+  if (others.some((item) => item.stroke === line.stroke)) {
+    throw fail(`${song.name} hover darkened more than its own start line`);
+  }
+}
+
+async function assertStartLinesAtRest(page) {
+  const started = Date.now();
+  let strokes = [];
+  while (Date.now() - started < 2000) {
+    const marks = await readStartMarks(page);
+    strokes = marks ? marks.lines.map((line) => line.stroke) : [];
+    if (new Set(strokes).size <= 1 && strokes.length > 0) return;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  throw fail(`start lines kept a hover colour: ${strokes.join(" | ")}`);
+}
+
 async function hoveredBand(page, songName) {
   const started = Date.now();
   let band = null;
@@ -683,6 +834,7 @@ async function assertClimbBoundary(page) {
   await waitForKilometres(page, "Easy Descent", "2.2 - 2.7");
   await songRow(page, "The Climb").first().hover();
   const flatBand = await hoveredBand(page, "The Climb");
+  const flatStarts = await readStartMarks(page);
   await shootBox(page, page.locator(".course-viewer"), "hill-markers-flat.png");
 
   await assertHillsRowStaysShort(page);
@@ -704,10 +856,28 @@ async function assertClimbBoundary(page) {
   await waitForKilometres(page, "Easy Descent", "2.03 - 2.12");
   await songRow(page, "The Climb").first().hover();
   const adjustedBand = await hoveredBand(page, "The Climb");
+  const adjustedStarts = await readStartMarks(page);
   await shootBox(page, page.locator(".course-viewer"), "hill-markers-adjusted.png");
   if (!(adjustedBand.right < flatBand.right - 5)) {
     throw fail(
       `The Climb band ended at ${adjustedBand.right.toFixed(1)} px with hills on, flat was ${flatBand.right.toFixed(1)} px`
+    );
+  }
+  const flatXs = (flatStarts?.lines ?? []).map((line) => line.x).sort((a, b) => a - b);
+  const adjustedXs = (adjustedStarts?.lines ?? [])
+    .map((line) => line.x)
+    .sort((a, b) => a - b);
+  if (flatXs.length < 2 || adjustedXs.length < 2) {
+    throw fail("hill chart was missing song start lines");
+  }
+  if (Math.abs(flatXs[0] - adjustedXs[0]) > 1.5) {
+    throw fail(
+      `The Climb start line moved from ${flatXs[0].toFixed(1)} px to ${adjustedXs[0].toFixed(1)} px`
+    );
+  }
+  if (!(adjustedXs[adjustedXs.length - 1] < flatXs[flatXs.length - 1] - 5)) {
+    throw fail(
+      `Easy Descent start line stayed at ${adjustedXs[adjustedXs.length - 1].toFixed(1)} px, flat was ${flatXs[flatXs.length - 1].toFixed(1)} px`
     );
   }
   console.log(
@@ -824,7 +994,9 @@ async function assertSongTiming(page, expected, distanceKm, label) {
   for (const song of expected) {
     await assertSongBand(page, song, distanceKm);
   }
+  await assertSongStarts(page, expected, distanceKm);
   await page.mouse.move(8, 8);
+  await assertStartLinesAtRest(page);
 }
 
 async function assertCrossfadeShiftsTiming(page) {
@@ -911,6 +1083,7 @@ async function assertSongBand(page, song, distanceKm) {
   if (!band.callout.includes(song.name)) {
     throw fail(`${song.name} callout was "${band.callout}"`);
   }
+  await assertHoveredStartLine(page, song, distanceKm);
   console.log(
     `${song.name} band km ${from} - ${to} at ${band.left.toFixed(1)}-${band.right.toFixed(1)} px`
   );
@@ -1001,7 +1174,9 @@ async function drive(external, pageErrors) {
   for (const song of songs) {
     await assertSongBand(page, song, distanceKm);
   }
+  await assertSongStarts(page, songs, distanceKm);
   await page.mouse.move(8, 8);
+  await assertStartLinesAtRest(page);
 
   const shot = path.join(evidenceDir, "song-table.png");
   await page.screenshot({ path: shot, fullPage: true });
