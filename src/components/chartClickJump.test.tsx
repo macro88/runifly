@@ -43,6 +43,14 @@ function installBrowserShims() {
 
 installBrowserShims();
 
+function installAppCss() {
+  if (document.getElementById("runifly-app-css")) return;
+  const style = document.createElement("style");
+  style.id = "runifly-app-css";
+  style.textContent = fs.readFileSync(path.resolve("src/App.css"), "utf8");
+  document.head.appendChild(style);
+}
+
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 const scrollCalls: Array<{
@@ -105,6 +113,7 @@ async function mount() {
   window.localStorage.clear();
   window.sessionStorage.clear();
   scrollCalls.length = 0;
+  installAppCss();
   const { default: App } = await import("../App.tsx");
   container = document.createElement("div");
   document.body.appendChild(container);
@@ -253,6 +262,24 @@ function liveText(): string {
   return (
     document.querySelector('[aria-live="polite"]')?.textContent?.trim() ?? ""
   );
+}
+
+function cellTransition(name: string, first = false): string {
+  const cell = first
+    ? songRow(name).querySelector("td:first-child")
+    : songRow(name).querySelector("td:nth-child(2)");
+  if (!(cell instanceof HTMLTableCellElement)) {
+    throw new Error(`missing cell for ${name}`);
+  }
+  return window.getComputedStyle(cell).transition;
+}
+
+function stylesheetText(): string {
+  const linked = [...document.querySelectorAll("style")]
+    .map((style) => style.textContent ?? "")
+    .join("\n");
+  const file = fs.readFileSync(path.resolve("src/App.css"), "utf8");
+  return `${linked}\n${file}`;
 }
 
 function calloutText(): string {
@@ -416,6 +443,8 @@ describe("chart click jump", () => {
     expect(songRow("The Climb").classList.contains("song-jump-fade")).toBe(
       false
     );
+    expect(cellTransition("The Climb")).toBe("none");
+    expect(cellTransition("The Climb", true)).toBe("none");
 
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 1100));
@@ -432,6 +461,12 @@ describe("chart click jump", () => {
       () => songRow("The Climb").classList.contains("song-jump-fade"),
       400
     );
+    expect(cellTransition("The Climb")).toMatch(/0\.32s|320ms/);
+    expect(cellTransition("The Climb")).toContain(
+      "cubic-bezier(0.23, 1, 0.32, 1)"
+    );
+    expect(cellTransition("The Climb", true)).toMatch(/0\.32s|320ms/);
+    expect(cellTransition("The Climb", true)).toContain("box-shadow");
 
     await pointerOnSong("click", "The Climb");
     await waitFor("repeat jump", () => {
@@ -483,6 +518,12 @@ describe("chart click jump", () => {
     expect(
       scrollCalls.find((call) => call.key === "fixture-climb")?.options
     ).toEqual({ block: "center", behavior: "auto" });
+    expect(stylesheetText()).toContain("prefers-reduced-motion: reduce");
+    expect(stylesheetText()).toContain(
+      ".ant-table-wrapper .ant-table-tbody > tr.song-jump-highlight > td"
+    );
+    expect(cellTransition("The Climb")).toBe("none");
+    expect(cellTransition("The Climb", true)).toBe("none");
 
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 1200));

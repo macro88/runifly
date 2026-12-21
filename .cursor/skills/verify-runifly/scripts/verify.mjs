@@ -582,6 +582,76 @@ async function waitForKilometres(page, name, expected) {
   throw fail(`${name} km was "${km}", expected ${expected}`);
 }
 
+async function clickClimbBand(page) {
+  const svg = page.locator(".course-viewer svg.elevation-plot");
+  const box = await svg.boundingBox();
+  if (!box) throw fail("elevation chart has no box");
+  const x = box.x + 10 + (1 / 4) * (box.width - 10);
+  const y = box.y + box.height / 2;
+  await page.mouse.click(x, y);
+}
+
+async function songJumpTransitions(page) {
+  return page.evaluate(() => {
+    const row = [...document.querySelectorAll("tr")].find((candidate) =>
+      candidate.classList.contains("song-jump-highlight")
+    );
+    if (!row) return null;
+    const cells = [...row.querySelectorAll("td")];
+    return {
+      fade: row.classList.contains("song-jump-fade"),
+      cell: getComputedStyle(cells[1] ?? cells[0]).transition,
+      first: getComputedStyle(cells[0]).transition,
+    };
+  });
+}
+
+async function assertSongJumpTransition(page) {
+  await clickClimbBand(page);
+  await page
+    .locator("tr.song-jump-highlight")
+    .filter({ hasText: "The Climb" })
+    .waitFor({ timeout: 3000 });
+  const heldStyle = await songJumpTransitions(page);
+  if (!heldStyle || heldStyle.fade) {
+    throw fail("chart click did not hold The Climb highlight");
+  }
+  if (heldStyle.cell !== "none" || heldStyle.first !== "none") {
+    throw fail(
+      `held jump transition was "${heldStyle.cell}" / "${heldStyle.first}", expected none`
+    );
+  }
+
+  const fadeStarted = Date.now();
+  let fading = heldStyle;
+  while (Date.now() - fadeStarted < 2000) {
+    fading = await songJumpTransitions(page);
+    if (fading?.fade) break;
+    await new Promise((resolve) => setTimeout(resolve, 40));
+  }
+  if (!fading?.fade) throw fail("jump highlight did not start fading");
+  if (
+    !/0\.32s|320ms/.test(fading.cell) ||
+    !fading.cell.includes("cubic-bezier(0.23, 1, 0.32, 1)")
+  ) {
+    throw fail(`fade jump transition was "${fading.cell}"`);
+  }
+  if (!fading.first.includes("box-shadow")) {
+    throw fail(`fade first-cell transition was "${fading.first}"`);
+  }
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await clickClimbBand(page);
+  const reduced = await songJumpTransitions(page);
+  if (!reduced || reduced.cell !== "none" || reduced.first !== "none") {
+    throw fail(
+      `reduced-motion jump transition was "${reduced?.cell}" / "${reduced?.first}"`
+    );
+  }
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  console.log("jump: held transition none, fade 320ms, reduced motion none");
+}
+
 async function readSongBand(page) {
   return page.evaluate(() => {
     const svg = document.querySelector(".course-viewer svg.elevation-plot");
@@ -1177,6 +1247,7 @@ async function drive(external, pageErrors) {
   await assertSongStarts(page, songs, distanceKm);
   await page.mouse.move(8, 8);
   await assertStartLinesAtRest(page);
+  await assertSongJumpTransition(page);
 
   const shot = path.join(evidenceDir, "song-table.png");
   await page.screenshot({ path: shot, fullPage: true });
