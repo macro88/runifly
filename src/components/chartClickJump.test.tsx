@@ -579,14 +579,26 @@ describe("chart click jump", () => {
     expect(cellTransition("The Climb", true)).toBe("none");
     await act(async () => {
       document.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Escape",
+          bubbles: true,
+          cancelable: true,
+        })
+      );
+      document.dispatchEvent(
         new PointerEvent("pointerup", {
           bubbles: true,
           pointerId: 1,
           isPrimary: true,
           button: 0,
+          clientX: 12,
+          clientY: 12,
         })
       );
     });
+    await waitFor("drag finished", () =>
+      songKmText("Warm Up").includes(" - ")
+    );
 
     await pointerOnSong("click", "Warm Up");
     await waitFor("highlight before unmount", () =>

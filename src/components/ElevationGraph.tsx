@@ -169,6 +169,13 @@ export const ElevationGraph: React.FC = () => {
   const [jumpAnnouncement, setJumpAnnouncement] = useState("");
   const [overSong, setOverSong] = useState(false);
   const [layoutTick, setLayoutTick] = useState(0);
+  const songsRef = useRef(songs);
+  const routeKilometresRef = useRef(routeKilometres);
+
+  useEffect(() => {
+    songsRef.current = songs;
+    routeKilometresRef.current = routeKilometres;
+  }, [routeKilometres, songs]);
 
   useEffect(() => {
     const node = chartRef.current;
@@ -322,8 +329,8 @@ export const ElevationGraph: React.FC = () => {
       const newSong = songAtPointer(
         event,
         node,
-        songs,
-        routeKilometres,
+        songsRef.current,
+        routeKilometresRef.current,
         width
       );
       setOverSong(newSong !== undefined);
@@ -338,7 +345,9 @@ export const ElevationGraph: React.FC = () => {
     };
 
     const announceJump = (song: RuniflySong) => {
-      const index = songs.findIndex((candidate) => candidate.key === song.key);
+      const index = songsRef.current.findIndex(
+        (candidate) => candidate.key === song.key
+      );
       setJumpAnnouncement(`Jumped to song ${index + 1}, ${song.name}`);
     };
 
@@ -350,7 +359,13 @@ export const ElevationGraph: React.FC = () => {
     };
 
     const onClick = (event: MouseEvent) => {
-      const song = songAtPointer(event, node, songs, routeKilometres, width);
+      const song = songAtPointer(
+        event,
+        node,
+        songsRef.current,
+        routeKilometresRef.current,
+        width
+      );
       jumpHoveredOr(song);
     };
 
