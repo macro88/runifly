@@ -62,6 +62,10 @@ export function useSongJumpHighlight(
     setJumpHighlight(null);
   }, [clearJumpTimers]);
 
+  if (!songJump && jumpHighlight !== null) {
+    setJumpHighlight(null);
+  }
+
   useEffect(() => {
     const timers = { hold: 0, fade: 0 };
     const row =
@@ -71,7 +75,9 @@ export function useSongJumpHighlight(
           )
         : null;
 
-    if (songJump && row instanceof HTMLElement) {
+    if (!songJump) {
+      clearJumpTimers();
+    } else if (row instanceof HTMLElement) {
       clearJumpTimers();
       setJumpHighlight({ key: songJump.key, fading: false });
       scrollSongRowIntoView(row);

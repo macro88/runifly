@@ -597,4 +597,40 @@ describe("chart click jump", () => {
     expect(clearSpy).toHaveBeenCalled();
     clearSpy.mockRestore();
   });
+
+  it("clears a stuck highlight when Reset drops the playlist and the same songs return", async () => {
+    await mount();
+    await loadTimedFixtureCourse();
+
+    await pointerOnSong("click", "The Climb");
+    await waitFor("highlight before reset", () =>
+      songRow("The Climb").classList.contains("song-jump-highlight")
+    );
+
+    const reset = document.querySelector('button[title="Reset"]');
+    if (!(reset instanceof HTMLElement)) throw new Error("missing reset");
+    await click(reset);
+    await waitFor(
+      "playlist chooser after reset",
+      () =>
+        [...document.querySelectorAll("tr")].some((row) =>
+          row.textContent?.includes("Fixture Songs")
+        )
+    );
+
+    await chooseFixturePlaylist();
+    await waitFor("songs after reselect", () => {
+      try {
+        return songRow("The Climb").textContent?.includes("The Climb") ?? false;
+      } catch {
+        return false;
+      }
+    });
+    expect(songRow("The Climb").classList.contains("song-jump-highlight")).toBe(
+      false
+    );
+    expect(songRow("Warm Up").classList.contains("song-jump-highlight")).toBe(
+      false
+    );
+  });
 });
