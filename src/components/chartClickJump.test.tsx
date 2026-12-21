@@ -4,6 +4,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import fs from "node:fs";
 import path from "node:path";
+import { JUMP_FADE_MS, JUMP_HOLD_MS } from "./songJumpHighlight";
 
 const CHART_WIDTH = 640;
 const CHART_HEIGHT = 176;
@@ -102,10 +103,24 @@ async function waitFor(label: string, ready: () => boolean, timeout = 2500) {
   while (Date.now() - started < timeout) {
     if (ready()) return;
     await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      if (vi.isFakeTimers()) {
+        await Promise.resolve();
+      } else {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
     });
   }
   throw new Error(`timed out waiting for ${label}`);
+}
+
+function startFakeTimers() {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+}
+
+async function advanceTimers(ms: number) {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
 }
 
 async function mount() {
@@ -319,6 +334,7 @@ function setReducedMotion(matches: boolean) {
 
 describe("chart click jump", () => {
   afterEach(async () => {
+    vi.useRealTimers();
     setReducedMotion(false);
     await unmount();
   });
@@ -436,6 +452,7 @@ describe("chart click jump", () => {
     await mount();
     await loadTimedFixtureCourse();
 
+    startFakeTimers();
     await pointerOnSong("click", "The Climb");
     await waitFor("highlight on", () =>
       songRow("The Climb").classList.contains("song-jump-highlight")
@@ -446,9 +463,7 @@ describe("chart click jump", () => {
     expect(cellTransition("The Climb")).toBe("none");
     expect(cellTransition("The Climb", true)).toBe("none");
 
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 1100));
-    });
+    await advanceTimers(JUMP_HOLD_MS - 1);
     expect(songRow("The Climb").classList.contains("song-jump-highlight")).toBe(
       true
     );
@@ -456,10 +471,9 @@ describe("chart click jump", () => {
       false
     );
 
-    await waitFor(
-      "fade start",
-      () => songRow("The Climb").classList.contains("song-jump-fade"),
-      400
+    await advanceTimers(1);
+    expect(songRow("The Climb").classList.contains("song-jump-fade")).toBe(
+      true
     );
     expect(cellTransition("The Climb")).toMatch(/0\.32s|320ms/);
     expect(cellTransition("The Climb")).toContain(
@@ -490,21 +504,11 @@ describe("chart click jump", () => {
     expect(cellTransition("The Climb")).toBe("none");
     expect(cellTransition("The Climb", true)).toBe("none");
 
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 1200));
-    });
-    await waitFor(
-      "warm up fade",
-      () => songRow("Warm Up").classList.contains("song-jump-fade"),
-      400
-    );
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 320));
-    });
-    await waitFor(
-      "highlight cleared",
-      () => !songRow("Warm Up").classList.contains("song-jump-highlight"),
-      400
+    await advanceTimers(JUMP_HOLD_MS);
+    expect(songRow("Warm Up").classList.contains("song-jump-fade")).toBe(true);
+    await advanceTimers(JUMP_FADE_MS);
+    expect(songRow("Warm Up").classList.contains("song-jump-highlight")).toBe(
+      false
     );
     expect(cellTransition("Warm Up")).toBe("none");
     expect(cellTransition("Warm Up", true)).toBe("none");
@@ -514,6 +518,7 @@ describe("chart click jump", () => {
     setReducedMotion(true);
     await mount();
     await loadTimedFixtureCourse();
+    startFakeTimers();
 
     await pointerOnSong("click", "The Climb");
     await waitFor("reduced highlight", () =>
@@ -529,13 +534,13 @@ describe("chart click jump", () => {
     expect(cellTransition("The Climb")).toBe("none");
     expect(cellTransition("The Climb", true)).toBe("none");
 
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 1200));
-    });
-    await waitFor(
-      "reduced clear",
-      () => !songRow("The Climb").classList.contains("song-jump-highlight"),
-      200
+    await advanceTimers(JUMP_HOLD_MS - 1);
+    expect(songRow("The Climb").classList.contains("song-jump-highlight")).toBe(
+      true
+    );
+    await advanceTimers(1);
+    expect(songRow("The Climb").classList.contains("song-jump-highlight")).toBe(
+      false
     );
     expect(songRow("The Climb").classList.contains("song-jump-fade")).toBe(
       false
