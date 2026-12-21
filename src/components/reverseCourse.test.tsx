@@ -178,7 +178,7 @@ function songKmText(name: string): string {
 
 function chartPath(): string {
   const pathNode = document.querySelector(
-    '.course-viewer svg path[stroke-width="2"]'
+    '.course-viewer svg.elevation-plot path[stroke-width="2"]'
   );
   return pathNode?.getAttribute("d") ?? "";
 }

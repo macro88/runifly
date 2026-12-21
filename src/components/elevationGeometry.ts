@@ -43,6 +43,24 @@ export function kilometreX(
   return (kilometre / routeKilometres) * width;
 }
 
+export function kilometreAtPlotX(
+  plotX: number,
+  routeKilometres: number,
+  width: number
+): number {
+  if (!(width > 0)) return 0;
+  return (plotX / width) * routeKilometres;
+}
+
+export function songAtKilometre<T extends { lapFrom: number; lapTo: number }>(
+  songs: T[],
+  kilometre: number
+): T | undefined {
+  return songs.find(
+    (song) => song.lapFrom <= kilometre && kilometre <= song.lapTo
+  );
+}
+
 export type SongStartInput = {
   kilometre: number;
   number: number;

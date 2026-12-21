@@ -582,9 +582,140 @@ async function waitForKilometres(page, name, expected) {
   throw fail(`${name} km was "${km}", expected ${expected}`);
 }
 
+async function clickSongBand(page, kilometre) {
+  const svg = page.locator(".course-viewer svg.elevation-plot");
+  const box = await svg.boundingBox();
+  if (!box) throw fail("elevation chart has no box");
+  const x = box.x + 10 + (kilometre / 4) * (box.width - 10);
+  const y = box.y + box.height / 2;
+  await page.mouse.click(x, y);
+}
+
+async function clickClimbBand(page) {
+  await clickSongBand(page, 1);
+}
+
+async function songJumpTransitions(page, songName) {
+  return page.evaluate((name) => {
+    const row = [...document.querySelectorAll("tr")].find((candidate) =>
+      (candidate.textContent || "").includes(name)
+    );
+    if (!row) return null;
+    const cells = [...row.querySelectorAll("td")];
+    return {
+      highlighted: row.classList.contains("song-jump-highlight"),
+      fade: row.classList.contains("song-jump-fade"),
+      cell: getComputedStyle(cells[1] ?? cells[0]).transition,
+      first: getComputedStyle(cells[0]).transition,
+    };
+  }, songName);
+}
+
+async function assertClearedTransition(page, songName, label) {
+  const cleared = await songJumpTransitions(page, songName);
+  if (!cleared || cleared.highlighted) {
+    throw fail(`${label} still highlighted ${songName}`);
+  }
+  if (cleared.cell !== "none" || cleared.first !== "none") {
+    throw fail(
+      `${label} transition was "${cleared.cell}" / "${cleared.first}", expected none`
+    );
+  }
+}
+
+async function assertSongJumpTransition(page) {
+  await clickClimbBand(page);
+  await page
+    .locator("tr.song-jump-highlight")
+    .filter({ hasText: "The Climb" })
+    .waitFor({ timeout: 3000 });
+  const heldStyle = await songJumpTransitions(page, "The Climb");
+  if (!heldStyle || !heldStyle.highlighted || heldStyle.fade) {
+    throw fail("chart click did not hold The Climb highlight");
+  }
+  if (heldStyle.cell !== "none" || heldStyle.first !== "none") {
+    throw fail(
+      `held jump transition was "${heldStyle.cell}" / "${heldStyle.first}", expected none`
+    );
+  }
+
+  const fadeStarted = Date.now();
+  let fading = heldStyle;
+  while (Date.now() - fadeStarted < 2000) {
+    fading = await songJumpTransitions(page, "The Climb");
+    if (fading?.fade) break;
+    await new Promise((resolve) => setTimeout(resolve, 40));
+  }
+  if (!fading?.fade) throw fail("jump highlight did not start fading");
+  if (
+    !/0\.32s|320ms/.test(fading.cell) ||
+    !fading.cell.includes("cubic-bezier(0.23, 1, 0.32, 1)")
+  ) {
+    throw fail(`fade jump transition was "${fading.cell}"`);
+  }
+  if (!fading.first.includes("box-shadow")) {
+    throw fail(`fade first-cell transition was "${fading.first}"`);
+  }
+
+  await assertJumpClearTransitions(page);
+  console.log(
+    "jump: held transition none, fade 320ms, clear transition none"
+  );
+}
+
+async function assertJumpClearTransitions(page) {
+  await clickSongBand(page, 0.3);
+  await page
+    .locator("tr.song-jump-highlight")
+    .filter({ hasText: "Warm Up" })
+    .waitFor({ timeout: 3000 });
+  await assertClearedTransition(page, "The Climb", "jump to another row");
+
+  await page
+    .locator("tr")
+    .filter({ hasText: "Warm Up" })
+    .locator(".anticon")
+    .first()
+    .dispatchEvent("pointerdown", {
+      pointerId: 1,
+      isPrimary: true,
+      button: 0,
+      clientX: 12,
+      clientY: 12,
+    });
+  await assertClearedTransition(page, "Warm Up", "drag start");
+  await page.evaluate(() => {
+    document.dispatchEvent(
+      new PointerEvent("pointerup", {
+        bubbles: true,
+        pointerId: 1,
+        isPrimary: true,
+        button: 0,
+      })
+    );
+  });
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await clickClimbBand(page);
+  const reduced = await songJumpTransitions(page, "The Climb");
+  if (!reduced || reduced.cell !== "none" || reduced.first !== "none") {
+    throw fail(
+      `reduced-motion jump transition was "${reduced?.cell}" / "${reduced?.first}"`
+    );
+  }
+  const clearStarted = Date.now();
+  while (Date.now() - clearStarted < 2000) {
+    const current = await songJumpTransitions(page, "The Climb");
+    if (current && !current.highlighted) break;
+    await new Promise((resolve) => setTimeout(resolve, 40));
+  }
+  await assertClearedTransition(page, "The Climb", "reduced-motion clear");
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+}
+
 async function readSongBand(page) {
   return page.evaluate(() => {
-    const svg = document.querySelector(".course-viewer svg");
+    const svg = document.querySelector(".course-viewer svg.elevation-plot");
     const rect = svg && svg.querySelector(".hoveredSongRect");
     const callout = svg && svg.querySelector(".hoveredCallout");
     if (!svg || !rect) return null;
@@ -607,7 +738,7 @@ async function readSongBand(page) {
 
 async function readStartMarks(page) {
   return page.evaluate(() => {
-    const svg = document.querySelector(".course-viewer svg");
+    const svg = document.querySelector(".course-viewer svg.elevation-plot");
     if (!svg) return null;
     const plot = svg.querySelector("g");
     const transform = plot ? plot.getAttribute("transform") || "" : "";
@@ -1177,6 +1308,7 @@ async function drive(external, pageErrors) {
   await assertSongStarts(page, songs, distanceKm);
   await page.mouse.move(8, 8);
   await assertStartLinesAtRest(page);
+  await assertSongJumpTransition(page);
 
   const shot = path.join(evidenceDir, "song-table.png");
   await page.screenshot({ path: shot, fullPage: true });

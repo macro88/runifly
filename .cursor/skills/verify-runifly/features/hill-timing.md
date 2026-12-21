@@ -38,4 +38,4 @@ Preconditions:
 - Climb cost 0 and the toggle off both use the flat division. The unit tests lock that equality, including a zero-cost curve passed into `updateTimingData`.
 - The target time on the form stays pace times distance. Coverage uses the longer total only while the adjustment is on and the cost is above 0.
 - The starter course is not the no-elevation case. It has heights and no recorded gain, so the toggle stays available and defaults off until a choice is stored.
-- Song rows are not `role="row"`. The band is the hovered rectangle on `.course-viewer svg`, the same one the song-timing check reads.
+- Song rows are not `role="row"`. The band is the hovered rectangle on `.course-viewer svg.elevation-plot`, the same one the song-timing check reads.

@@ -3,7 +3,9 @@ import { createFakeGpx } from "../utils/gpxUtils";
 import {
   courseKilometres,
   elevationSamples,
+  kilometreAtPlotX,
   kilometreX,
+  songAtKilometre,
   songStartLines,
   wholeKilometreTicks,
 } from "./elevationGeometry";
@@ -161,5 +163,23 @@ describe("song start lines", () => {
     expect(
       songStartLines([{ kilometre: 1, number: 2, key: "a" }], 4, 0, widthOf)
     ).toEqual([]);
+  });
+
+  it("maps a plot x back to kilometres and finds the song band", () => {
+    expect(kilometreAtPlotX(0, 4, 400)).toBe(0);
+    expect(kilometreAtPlotX(100, 4, 400)).toBe(1);
+    expect(kilometreAtPlotX(50, 4, 0)).toBe(0);
+
+    const songs = [
+      { key: "a", lapFrom: 0, lapTo: 0.6 },
+      { key: "b", lapFrom: 0.6, lapTo: 1.4 },
+      { key: "c", lapFrom: 1.4, lapTo: 1.7 },
+    ];
+    expect(songAtKilometre(songs, 0)?.key).toBe("a");
+    expect(songAtKilometre(songs, 0.6)?.key).toBe("a");
+    expect(songAtKilometre(songs, 1)?.key).toBe("b");
+    expect(songAtKilometre(songs, 1.4)?.key).toBe("b");
+    expect(songAtKilometre(songs, 1.7)?.key).toBe("c");
+    expect(songAtKilometre(songs, 2)).toBeUndefined();
   });
 });

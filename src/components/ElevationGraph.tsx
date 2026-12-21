@@ -1,4 +1,10 @@
-import { useEffect, useMemo, useRef } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from "react";
 import { theme } from "antd";
 import * as d3 from "d3";
 const { useToken } = theme;
@@ -8,7 +14,9 @@ import { RuniflySong } from "../hooks/useSpotifyPlaylist";
 import {
   courseKilometres,
   elevationSamples,
+  kilometreAtPlotX,
   kilometreX,
+  songAtKilometre,
   songStartLines,
   wholeKilometreTicks,
   type ElevationSample,
@@ -127,13 +135,57 @@ function paintSongStartLines(
   });
 }
 
+function pointerPlotX(event: MouseEvent, node: SVGSVGElement): number {
+  try {
+    const point = d3.pointer(event, node);
+    if (Number.isFinite(point[0])) return point[0] - margin.left;
+  } catch {
+    // Some SVG hosts omit matrixTransform; clientX still maps onto the plot.
+  }
+  return event.clientX - node.getBoundingClientRect().left - margin.left;
+}
+
+function songAtPointer(
+  event: MouseEvent,
+  node: SVGSVGElement,
+  songs: RuniflySong[],
+  routeKilometres: number,
+  width: number
+): RuniflySong | undefined {
+  return songAtKilometre(
+    songs,
+    kilometreAtPlotX(pointerPlotX(event, node), routeKilometres, width)
+  );
+}
+
 export const ElevationGraph: React.FC = () => {
   const { token } = useToken();
   const svgRef = useRef<SVGSVGElement>(null);
-  const { hoveredSong, songs, sethoveredSong } = usePlaylistContext();
+  const chartRef = useRef<HTMLElement>(null);
+  const { hoveredSong, songs, sethoveredSong, jumpToSong } = usePlaylistContext();
   const { gpx } = useCourseContext();
   const chartData = useMemo(() => elevationSamples(gpx.points), [gpx]);
   const routeKilometres = courseKilometres(gpx.points);
+  const [jumpAnnouncement, setJumpAnnouncement] = useState("");
+  const [overSong, setOverSong] = useState(false);
+  const [layoutTick, setLayoutTick] = useState(0);
+  const songsRef = useRef(songs);
+  const routeKilometresRef = useRef(routeKilometres);
+
+  useEffect(() => {
+    songsRef.current = songs;
+    routeKilometresRef.current = routeKilometres;
+  }, [routeKilometres, songs]);
+
+  useEffect(() => {
+    const node = chartRef.current;
+    if (!node || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      setLayoutTick((tick) => tick + 1);
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     const { svg, xScale, height, yScale, width } = getChart(
@@ -194,6 +246,7 @@ export const ElevationGraph: React.FC = () => {
     token.colorPrimary,
     token.colorTextSecondary,
     token.colorTextTertiary,
+    layoutTick,
   ]);
 
   useEffect(() => {
@@ -263,6 +316,7 @@ export const ElevationGraph: React.FC = () => {
     routeKilometres,
     chartData,
     songs,
+    layoutTick,
   ]);
 
   useEffect(() => {
@@ -272,34 +326,131 @@ export const ElevationGraph: React.FC = () => {
     const { width } = getChart(svgRef, routeKilometres, chartData);
 
     const onMouseMove = (event: MouseEvent) => {
-      const mouseX = d3.pointer(event, node)[0] - margin.left;
-      let newSong: RuniflySong | null = null;
-      for (const song of songs) {
-        const from = kilometreX(song.lapFrom, routeKilometres, width);
-        const to = kilometreX(song.lapTo, routeKilometres, width);
-        if (from <= mouseX && mouseX <= to) {
-          newSong = song;
-          break;
-        }
-      }
+      const newSong = songAtPointer(
+        event,
+        node,
+        songsRef.current,
+        routeKilometresRef.current,
+        width
+      );
+      setOverSong(newSong !== undefined);
       if (newSong && newSong !== hoveredSong) {
         sethoveredSong(newSong);
       }
     };
 
     const onMouseOut = () => {
+      setOverSong(false);
       sethoveredSong(undefined);
+    };
+
+    const announceJump = (song: RuniflySong) => {
+      const index = songsRef.current.findIndex(
+        (candidate) => candidate.key === song.key
+      );
+      setJumpAnnouncement(`Jumped to song ${index + 1}, ${song.name}`);
+    };
+
+    const jumpHoveredOr = (song: RuniflySong | undefined) => {
+      if (!song) return;
+      sethoveredSong(song);
+      jumpToSong(song);
+      announceJump(song);
+    };
+
+    const onClick = (event: MouseEvent) => {
+      const song = songAtPointer(
+        event,
+        node,
+        songsRef.current,
+        routeKilometresRef.current,
+        width
+      );
+      jumpHoveredOr(song);
     };
 
     node.addEventListener("mousemove", onMouseMove);
     node.addEventListener("mouseout", onMouseOut);
+    node.addEventListener("click", onClick);
     return () => {
       node.removeEventListener("mousemove", onMouseMove);
       node.removeEventListener("mouseout", onMouseOut);
+      node.removeEventListener("click", onClick);
     };
-  }, [chartData, routeKilometres, hoveredSong, sethoveredSong, songs]);
+  }, [
+    chartData,
+    routeKilometres,
+    hoveredSong,
+    jumpToSong,
+    sethoveredSong,
+    songs,
+    layoutTick,
+  ]);
 
-  return <svg ref={svgRef} />;
+  const stepHoveredSong = (nextIndex: number) => {
+    if (songs.length === 0) return;
+    const clamped = Math.max(0, Math.min(songs.length - 1, nextIndex));
+    sethoveredSong(songs[clamped]);
+  };
+
+  const onChartKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (songs.length === 0) return;
+    const currentIndex = hoveredSong
+      ? songs.findIndex((song) => song.key === hoveredSong.key)
+      : -1;
+
+    if (event.key === "ArrowRight") {
+      event.preventDefault();
+      stepHoveredSong(currentIndex < 0 ? 0 : currentIndex + 1);
+      return;
+    }
+    if (event.key === "ArrowLeft") {
+      event.preventDefault();
+      stepHoveredSong(currentIndex < 0 ? songs.length - 1 : currentIndex - 1);
+      return;
+    }
+    if (event.key === "Home") {
+      event.preventDefault();
+      stepHoveredSong(0);
+      return;
+    }
+    if (event.key === "End") {
+      event.preventDefault();
+      stepHoveredSong(songs.length - 1);
+      return;
+    }
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      const song =
+        currentIndex >= 0 ? songs[currentIndex] : songs[0];
+      if (!song) return;
+      sethoveredSong(song);
+      jumpToSong(song);
+      const index = songs.findIndex((candidate) => candidate.key === song.key);
+      setJumpAnnouncement(`Jumped to song ${index + 1}, ${song.name}`);
+      chartRef.current?.focus();
+    }
+  };
+
+  return (
+    <section
+      ref={chartRef}
+      className="elevation-chart"
+      aria-label="Elevation chart song bands"
+      tabIndex={songs.length > 0 ? 0 : undefined}
+      onKeyDown={onChartKeyDown}
+      style={{
+        height: "100%",
+        cursor: overSong ? "pointer" : "default",
+        ["--chart-focus" as string]: token.colorPrimary,
+      }}
+    >
+      <svg ref={svgRef} className="elevation-plot" />
+      <div className="visually-hidden" aria-live="polite">
+        {jumpAnnouncement}
+      </div>
+    </section>
+  );
 };
 
 function getChart(
