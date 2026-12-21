@@ -4,6 +4,7 @@ import {
   courseKilometres,
   elevationSamples,
   kilometreX,
+  songStartLines,
   wholeKilometreTicks,
 } from "./elevationGeometry";
 
@@ -59,5 +60,106 @@ describe("elevation chart geometry", () => {
     expect(end.elevation).toBe(course.points[course.points.length - 1].elevation);
     expect(courseKilometres(course.points)).toBeCloseTo(42.196, 5);
     expect(kilometres[kilometres.indexOf(42) + 1]).toBeCloseTo(42.196, 5);
+  });
+});
+
+describe("song start lines", () => {
+  const widthOf = () => 10;
+
+  it("skips kilometre 0 and places the others on the plot scale", () => {
+    const lines = songStartLines(
+      [
+        { kilometre: 0, number: 1, key: "warm" },
+        { kilometre: 0.6, number: 2, key: "climb" },
+        { kilometre: 1.4, number: 3, key: "descent" },
+      ],
+      4,
+      400,
+      widthOf
+    );
+
+    expect(lines).toEqual([
+      { x: 60, keys: ["climb"], label: "2" },
+      { x: 140, keys: ["descent"], label: "3" },
+    ]);
+  });
+
+  it("draws one line and no label when two starts share a pixel", () => {
+    const lines = songStartLines(
+      [
+        { kilometre: 10.2, number: 2, key: "a" },
+        { kilometre: 10.4, number: 3, key: "b" },
+        { kilometre: 30, number: 4, key: "c" },
+      ],
+      100,
+      100,
+      () => 4
+    );
+
+    expect(lines).toEqual([
+      { x: 10.2, keys: ["a", "b"], label: null },
+      { x: 30, keys: ["c"], label: "4" },
+    ]);
+  });
+
+  it("drops a label when either neighbour is closer than the label width plus 6px", () => {
+    const crowded = songStartLines(
+      [
+        { kilometre: 100, number: 2, key: "a" },
+        { kilometre: 110, number: 3, key: "b" },
+      ],
+      1000,
+      1000,
+      widthOf
+    );
+    expect(crowded.map((line) => line.label)).toEqual([null, null]);
+    expect(crowded.map((line) => line.x)).toEqual([100, 110]);
+
+    const clear = songStartLines(
+      [
+        { kilometre: 100, number: 2, key: "a" },
+        { kilometre: 116, number: 3, key: "b" },
+      ],
+      1000,
+      1000,
+      widthOf
+    );
+    expect(clear.map((line) => line.label)).toEqual(["2", "3"]);
+
+    const previousTight = songStartLines(
+      [
+        { kilometre: 100, number: 2, key: "a" },
+        { kilometre: 110, number: 3, key: "b" },
+        { kilometre: 300, number: 4, key: "c" },
+      ],
+      1000,
+      1000,
+      widthOf
+    );
+    expect(previousTight.map((line) => line.label)).toEqual([null, null, "4"]);
+  });
+
+  it("skips a start past the end of the course and keeps one on the right edge", () => {
+    const lines = songStartLines(
+      [
+        { kilometre: 0.6, number: 2, key: "inside" },
+        { kilometre: 4, number: 3, key: "end" },
+        { kilometre: 4.2, number: 4, key: "past" },
+      ],
+      4,
+      400,
+      widthOf
+    );
+
+    expect(lines).toEqual([
+      { x: 60, keys: ["inside"], label: "2" },
+      { x: 400, keys: ["end"], label: "3" },
+    ]);
+  });
+
+  it("returns no lines when the plot has no width", () => {
+    expect(
+      songStartLines([{ kilometre: 1, number: 2, key: "a" }], 4, 0, widthOf)
+    ).toEqual([]);
   });
 });
