@@ -1,5 +1,9 @@
 import { useState } from "react";
 import { Alert, Checkbox, InputNumber, Typography } from "antd";
+import {
+  CROSSFADE_MAX_SECONDS,
+  storedCrossfadeFromInput,
+} from "../data/crossfade";
 import { useCourseContext } from "../data/CourseContext";
 import {
   playlistCoverage,
@@ -9,8 +13,6 @@ import {
 } from "../data/coverage";
 import { usePlaylistContext } from "../data/PlaylistContext";
 
-const CROSSFADE_STORAGE_KEY = "runifly-spotify-crossfade-seconds";
-const CROSSFADE_MAX_SECONDS = 12;
 const DETAIL_ID = "playlist-length-detail";
 
 const INCOMPLETE_COPY =
@@ -21,30 +23,6 @@ const CROSSFADE_HINT =
   "Open Spotify → Settings → Playback → Crossfade. Enter the same number here (0 if crossfade is off).";
 const CROSSFADE_EMPTY = "Enter your Spotify crossfade, or 0 if it is off.";
 const CROSSFADE_LABEL = "Crossfade in Spotify (seconds)";
-
-function readStoredCrossfade(): number | null {
-  const raw = window.localStorage.getItem(CROSSFADE_STORAGE_KEY);
-  if (raw === null) return null;
-  const value = Number(raw);
-  if (!Number.isInteger(value) || value < 0 || value > CROSSFADE_MAX_SECONDS) {
-    return null;
-  }
-  return value;
-}
-
-function writeStoredCrossfade(value: number | null): void {
-  if (value === null) {
-    window.localStorage.removeItem(CROSSFADE_STORAGE_KEY);
-    return;
-  }
-  window.localStorage.setItem(CROSSFADE_STORAGE_KEY, String(value));
-}
-
-function storedCrossfadeFromInput(value: number | string | null): number | null {
-  const parsed = typeof value === "number" ? value : Number(value);
-  if (value === null || value === "" || !Number.isFinite(parsed)) return null;
-  return Math.min(CROSSFADE_MAX_SECONDS, Math.max(0, Math.round(parsed)));
-}
 
 const summaryButtonStyle = {
   background: "transparent",
@@ -185,11 +163,17 @@ function ReadinessBar({
 }
 
 const PlaylistReadiness = () => {
-  const { playlistKey, songs, loading, playlistError } = usePlaylistContext();
+  const {
+    playlistKey,
+    songs,
+    loading,
+    playlistError,
+    crossfadeSeconds,
+    setCrossfadeSeconds,
+  } = usePlaylistContext();
   const { targetTime, adjustedRunSeconds } = useCourseContext();
   const [shuffleOff, setShuffleOff] = useState(false);
-  const [crossfade, setCrossfade] = useState<number | null>(readStoredCrossfade);
-  const [crossfadeDraft, setCrossfadeDraft] = useState<number | null>(crossfade);
+  const [crossfadeDraft, setCrossfadeDraft] = useState<number | null>(crossfadeSeconds);
   const [detailsOpen, setDetailsOpen] = useState(false);
 
   if (!playlistKey || loading || playlistError || songs.length === 0) {
@@ -202,9 +186,9 @@ const PlaylistReadiness = () => {
   const coverage = playlistCoverage({
     durationsSeconds: songs.map((song) => song.songDuration),
     runSeconds: adjustedRunSeconds ?? targetTime.asSeconds(),
-    crossfadeSeconds: crossfade ?? 0,
+    crossfadeSeconds: crossfadeSeconds ?? 0,
   });
-  const checklistDone = shuffleOff && crossfade !== null;
+  const checklistDone = shuffleOff && crossfadeSeconds !== null;
 
   if (checklistDone && !coverage.short) {
     return <Alert type="success" showIcon={false} title={READY_COPY} />;
@@ -228,8 +212,7 @@ const PlaylistReadiness = () => {
           draft={crossfadeDraft}
           onDraft={setCrossfadeDraft}
           onCommit={(value) => {
-            writeStoredCrossfade(value);
-            setCrossfade(value);
+            setCrossfadeSeconds(value);
           }}
         />
       }

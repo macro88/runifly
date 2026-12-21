@@ -30,6 +30,7 @@ const pageUrl = `http://127.0.0.1:${port}/?fixtures=1`;
 // Easy Descent's 510.5s is 1.7016… km, which toFixed(2) renders as 1.7.
 // The song-time and race-time strings are formatTimeFromSeconds, which
 // rounds leftover seconds (90.5s and 510.5s both end in :31).
+// Read before a crossfade is entered. A later step enters 12, then 0, then blank.
 const songs = [
   {
     name: "Warm Up",
@@ -48,6 +49,30 @@ const songs = [
     song: "1:31",
     km: "1.4 - 1.7",
     race: "7:00 - 8:31",
+  },
+];
+
+// 12 second crossfade at the same 300 seconds per kilometre.
+// The Climb starts 12s earlier (168s, 2:48). Easy Descent starts 24s earlier
+// (396s, 6:36) and ends at 486.5s, which formatTimeFromSeconds paints as 8:07.
+const songsWithCrossfade = [
+  {
+    name: "Warm Up",
+    song: "3:00",
+    km: "0 - 0.6",
+    race: "0:00 - 3:00",
+  },
+  {
+    name: "The Climb",
+    song: "4:00",
+    km: "0.56 - 1.36",
+    race: "2:48 - 6:48",
+  },
+  {
+    name: "Easy Descent",
+    song: "1:31",
+    km: "1.32 - 1.62",
+    race: "6:36 - 8:07",
   },
 ];
 
@@ -654,8 +679,8 @@ async function assertClimbBoundary(page) {
   await page.setViewportSize({ width: 1440, height: 2000 });
   await setPace(page, "03", "00");
   await waitForKilometres(page, "Warm Up", "0 - 1");
-  await waitForKilometres(page, "The Climb", "1 - 2.33");
-  await waitForKilometres(page, "Easy Descent", "2.33 - 2.84");
+  await waitForKilometres(page, "The Climb", "0.93 - 2.27");
+  await waitForKilometres(page, "Easy Descent", "2.2 - 2.7");
   await songRow(page, "The Climb").first().hover();
   const flatBand = await hoveredBand(page, "The Climb");
   await shootBox(page, page.locator(".course-viewer"), "hill-markers-flat.png");
@@ -675,8 +700,8 @@ async function assertClimbBoundary(page) {
   await shootBox(page, page.getByRole("region", { name: "Hills" }), "hill-controls.png");
 
   await waitForKilometres(page, "Warm Up", "0 - 1");
-  await waitForKilometres(page, "The Climb", "1 - 2.06");
-  await waitForKilometres(page, "Easy Descent", "2.06 - 2.14");
+  await waitForKilometres(page, "The Climb", "0.93 - 2.04");
+  await waitForKilometres(page, "Easy Descent", "2.03 - 2.12");
   await songRow(page, "The Climb").first().hover();
   const adjustedBand = await hoveredBand(page, "The Climb");
   await shootBox(page, page.locator(".course-viewer"), "hill-markers-adjusted.png");
@@ -686,14 +711,14 @@ async function assertClimbBoundary(page) {
     );
   }
   console.log(
-    `hill: The Climb km 1 - 2.33 flat, 1 - 2.06 adjusted (band ${flatBand.right.toFixed(1)} px to ${adjustedBand.right.toFixed(1)} px)`
+    `hill: The Climb km 0.93 - 2.27 flat, 0.93 - 2.04 adjusted (band ${flatBand.right.toFixed(1)} px to ${adjustedBand.right.toFixed(1)} px)`
   );
 }
 
 async function assertClimbCostZero(page) {
   await setClimbCost(page, "0");
-  await waitForKilometres(page, "The Climb", "1 - 2.33");
-  await waitForKilometres(page, "Easy Descent", "2.33 - 2.84");
+  await waitForKilometres(page, "The Climb", "0.93 - 2.27");
+  await waitForKilometres(page, "Easy Descent", "2.2 - 2.7");
   console.log("hill: climb cost 0 matches flat");
 }
 
@@ -764,9 +789,75 @@ async function assertHillTiming(page) {
   await assertNoElevation(page);
 }
 
+async function setCrossfade(page, text) {
+  const crossfade = page.getByRole("spinbutton", {
+    name: "Crossfade in Spotify (seconds)",
+  });
+  await crossfade.click();
+  await crossfade.fill(text);
+  const started = Date.now();
+  let value = "";
+  while (Date.now() - started < 5000) {
+    value = await crossfade.inputValue();
+    if (value === text) break;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  if (value !== text) {
+    throw fail(`crossfade field is "${value}", expected ${JSON.stringify(text)}`);
+  }
+  await crossfade.blur();
+}
+
+async function readStoredCrossfade(page) {
+  return page.evaluate(() =>
+    window.localStorage.getItem("runifly-spotify-crossfade-seconds")
+  );
+}
+
+async function assertSongTiming(page, expected, distanceKm, label) {
+  for (const song of expected) {
+    await waitForSong(page, song);
+    console.log(
+      `${label}: ${song.name} | song ${song.song} | km ${song.km} | race ${song.race}`
+    );
+  }
+  for (const song of expected) {
+    await assertSongBand(page, song, distanceKm);
+  }
+  await page.mouse.move(8, 8);
+}
+
+async function assertCrossfadeShiftsTiming(page) {
+  await setPace(page, "05", "00");
+  const distanceKm = Number(
+    await page.getByRole("spinbutton", { name: "Distance (km)" }).inputValue()
+  );
+  await assertSongTiming(page, songsWithCrossfade, distanceKm, "crossfade 12");
+
+  await setCrossfade(page, "0");
+  if ((await readStoredCrossfade(page)) !== "0") {
+    throw fail("crossfade 0 was not stored");
+  }
+  await assertSongTiming(page, songs, distanceKm, "crossfade 0");
+
+  await setCrossfade(page, "");
+  if ((await readStoredCrossfade(page)) !== null) {
+    throw fail("a blank crossfade stayed in storage");
+  }
+  await assertSongTiming(page, songs, distanceKm, "crossfade blank");
+
+  await setCrossfade(page, "12");
+  if ((await readStoredCrossfade(page)) !== "12") {
+    throw fail("crossfade 12 was not restored");
+  }
+  await waitForSong(page, songsWithCrossfade[1]);
+  console.log("crossfade: 12 shifts starts, 0 and blank match the unset timing");
+}
+
 async function assertPlaylistCoverage(page) {
   await assertShortfallThenCovered(page);
   await assertChecklistReady(page);
+  await assertCrossfadeShiftsTiming(page);
   await assertCrossfadeSurvivesReload(page);
   await assertShortfallRefreshes(page);
 }

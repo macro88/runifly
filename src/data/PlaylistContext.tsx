@@ -12,6 +12,7 @@ import { RuniflySong, useRuniflyPlaylist } from "../hooks/useSpotifyPlaylist";
 import { playlistFailureMessage } from "../spotify/api";
 import { isFixturesMode } from "../fixtures/playlist";
 import { useSpotifyAuth } from "../spotify/auth";
+import { readStoredCrossfade, writeStoredCrossfade } from "./crossfade";
 import { useCourseContext } from "./CourseContext";
 import type { TimeDistanceCurve } from "./hillCurve";
 import { updateTimingData } from "./timing";
@@ -42,6 +43,8 @@ interface PlaylistContextType {
   syncRequired: boolean;
   setsyncRequired: (syncRequired: boolean) => void;
   songs: RuniflySong[];
+  crossfadeSeconds: number | null;
+  setCrossfadeSeconds: (value: number | null) => void;
 
   sync: () => void;
   updateSongOrder: (newSongs: RuniflySong[]) => void;
@@ -71,6 +74,8 @@ const PlaylistContext = createContext<PlaylistContextType>({
   syncRequired: false,
   setsyncRequired: () => {},
   songs: [],
+  crossfadeSeconds: null,
+  setCrossfadeSeconds: () => {},
   sync: () => {},
   updateSongOrder: () => {},
 });
@@ -92,6 +97,14 @@ export const PlaylistProvider: React.FC<PlaylistProviderProps> = ({
   const [syncRequired, setsyncRequired] = useState<boolean>(false);
   const { sdk } = useSpotifyAuth();
   const { pace, hillCurve } = useCourseContext();
+  const [crossfadeSeconds, setCrossfadeSecondsState] = useState<number | null>(
+    readStoredCrossfade
+  );
+  const setCrossfadeSeconds = useCallback((value: number | null) => {
+    writeStoredCrossfade(value);
+    setCrossfadeSecondsState(value);
+  }, []);
+  const fadeSeconds = crossfadeSeconds ?? 0;
 
   const { data, error, loading, updateData } = useRuniflyPlaylist(
     playlistKey,
@@ -109,8 +122,8 @@ export const PlaylistProvider: React.FC<PlaylistProviderProps> = ({
   );
 
   const timedSongs = useMemo(
-    () => updateTimingData(data, pace, hillCurve),
-    [data, hillCurve, pace]
+    () => updateTimingData(data, pace, hillCurve, fadeSeconds),
+    [data, fadeSeconds, hillCurve, pace]
   );
   // Drag and reset hold a list only while the fetched songs, pace, and hill
   // curve stay put. Drop the hold when any of them changes, so a later return
@@ -139,13 +152,17 @@ export const PlaylistProvider: React.FC<PlaylistProviderProps> = ({
   ) {
     setSongOverride(null);
   }
-  const songs =
-    songOverride !== null &&
-    songOverride.source === data &&
-    songOverride.pace === pace &&
-    songOverride.hillCurve === hillCurve
-      ? songOverride.songs
-      : timedSongs;
+  const songs = useMemo(() => {
+    if (
+      songOverride !== null &&
+      songOverride.source === data &&
+      songOverride.pace === pace &&
+      songOverride.hillCurve === hillCurve
+    ) {
+      return updateTimingData(songOverride.songs, pace, hillCurve, fadeSeconds);
+    }
+    return timedSongs;
+  }, [data, fadeSeconds, hillCurve, pace, songOverride, timedSongs]);
 
   const sync = useCallback(async () => {
     const result = await updateData(songs);
@@ -161,10 +178,10 @@ export const PlaylistProvider: React.FC<PlaylistProviderProps> = ({
         source: data,
         pace,
         hillCurve,
-        songs: updateTimingData(newSongs, pace, hillCurve),
+        songs: updateTimingData(newSongs, pace, hillCurve, fadeSeconds),
       });
     },
-    [data, hillCurve, pace]
+    [data, fadeSeconds, hillCurve, pace]
   );
 
   const reset = useCallback(() => {
@@ -188,6 +205,8 @@ export const PlaylistProvider: React.FC<PlaylistProviderProps> = ({
       playlistName,
       playlistImage,
       songs,
+      crossfadeSeconds,
+      setCrossfadeSeconds,
       loading,
       playlistError: playlistFailureMessage(error),
       setplaylistKey,
@@ -202,7 +221,9 @@ export const PlaylistProvider: React.FC<PlaylistProviderProps> = ({
       sync,
     }),
     [
+      crossfadeSeconds,
       hoveredSong,
+      setCrossfadeSeconds,
       loading,
       playlistImage,
       playlistKey,
