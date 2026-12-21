@@ -4,6 +4,11 @@ export type Gpx = {
   name: string;
   points: PointDetail[];
   laps: Lap[];
+  /**
+   * Smoothed coordinate chains, one per track segment, track, or route.
+   * Elevations are the values resolved during parse, including carried fills.
+   */
+  segments: GeoJsonPoint[][];
 };
 
 export type PointDetail = {
@@ -152,6 +157,12 @@ export function createFakeGpx(
     name,
     points,
     laps: aggregateLaps(points),
+    segments: [
+      points.map(
+        (point) =>
+          [point.longitude, point.latitude, point.elevation] as GeoJsonPoint
+      ),
+    ],
   };
 }
 
@@ -257,23 +268,60 @@ function chainsFromRoutes(routes: LooseRoute[]): { name: string; chains: GeoJson
   return { name, chains };
 }
 
-function pointsFromChains(chains: GeoJsonPoint[][]): PointDetail[] {
+function smoothChain(chain: GeoJsonPoint[]): GeoJsonPoint[] {
+  const cutoff = chain.length > 3000 ? Math.min(23, chain.length * 0.001) : 0;
+  return smoothPoints(chain, cutoff);
+}
+
+function detailsFromSegments(segments: GeoJsonPoint[][]): PointDetail[] {
   const points: PointDetail[] = [];
-  for (const chain of chains) {
-    const cutoff =
-      chain.length > 3000 ? Math.min(23, chain.length * 0.001) : 0;
-    const smoothed = smoothPoints(chain, cutoff);
+  for (const chain of segments) {
     const previous = points[points.length - 1];
     // A new segment or track is a break in the recording. The gap is not distance.
     points.push(
       ...getPointDetails(
-        smoothed,
+        chain,
         previous?.totalDistance ?? 0,
         previous?.elevation ?? 0
       )
     );
   }
   return points;
+}
+
+function segmentsWithResolvedElevations(
+  segments: GeoJsonPoint[][],
+  points: PointDetail[]
+): GeoJsonPoint[][] {
+  let index = 0;
+  return segments.map((segment) =>
+    segment.map(([longitude, latitude]) => {
+      const elevation = points[index]?.elevation ?? 0;
+      index += 1;
+      return [longitude, latitude, elevation];
+    })
+  );
+}
+
+function courseFromSegments(name: string, segments: GeoJsonPoint[][]): Gpx {
+  const points = detailsFromSegments(segments);
+  return {
+    name,
+    points,
+    laps: aggregateLaps(points),
+    segments: segmentsWithResolvedElevations(segments, points),
+  };
+}
+
+/**
+ * Reverse each segment's points and the order of the segments, then rebuild
+ * distances, elevation gain, and laps. The input course is left unchanged.
+ */
+export function reverseCourse(gpx: Gpx): Gpx {
+  const segments = gpx.segments
+    .map((segment) => segment.slice().reverse())
+    .reverse();
+  return courseFromSegments(gpx.name, segments);
 }
 
 export async function parseFile(file: File): Promise<Gpx> {
@@ -291,15 +339,15 @@ export async function parseFile(file: File): Promise<Gpx> {
     throw new Error("Invalid GPX");
   }
 
-  const points = pointsFromChains(geometry.chains);
-  if (points.length === 0 || points[points.length - 1].totalDistance <= 0) {
+  const segments = geometry.chains.map(smoothChain);
+  const course = courseFromSegments(geometry.name, segments);
+  if (
+    course.points.length === 0 ||
+    course.points[course.points.length - 1].totalDistance <= 0
+  ) {
     throw new Error("Invalid GPX");
   }
-  return {
-    name: geometry.name,
-    points,
-    laps: aggregateLaps(points),
-  };
+  return course;
 }
 
 const MILLIMETRES_PER_METRE = 1000;

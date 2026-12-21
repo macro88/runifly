@@ -1,10 +1,15 @@
 import { DOMParser as XmldomParser } from "@xmldom/xmldom";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import fixtureClimb from "../../fixtures/fixture-climb.gpx?raw";
+import { FIXTURE_TRACKS } from "../fixtures/playlist";
+import { timingCurveForCourse } from "../data/hillCurve";
+import { updateTimingData } from "../data/timing";
+import type { RuniflySong } from "../hooks/useSpotifyPlaylist";
 import {
   aggregateLaps,
   createFakeGpx,
   parseFile,
+  reverseCourse,
   totalDistance,
   type Gpx,
   type PointDetail,
@@ -322,5 +327,157 @@ describe("measured length", () => {
       0, 1000, 2000, 3000, 4000,
     ]);
     expect(displayedKilometres(course)).toBe(4);
+  });
+});
+
+function totalsAreMonotonic(course: Gpx): boolean {
+  if (course.points[0]?.totalDistance !== 0) return false;
+  for (let index = 1; index < course.points.length; index += 1) {
+    if (course.points[index].totalDistance < course.points[index - 1].totalDistance) {
+      return false;
+    }
+  }
+  return course.points[course.points.length - 1].totalDistance === totalDistance(course);
+}
+
+describe("reverseCourse", () => {
+  it("reverses a single-segment course and mirrors its elevation profile", async () => {
+    const course = await load(fixtureClimb, "fixture-climb.gpx");
+    const before = structuredClone(course);
+
+    const reversed = reverseCourse(course);
+
+    expect(course).toEqual(before);
+    expect(reversed.points.map((point) => point.latitude)).toEqual(
+      [...course.points.map((point) => point.latitude)].reverse()
+    );
+    expect(reversed.points.map((point) => point.elevation)).toEqual(
+      [...course.points.map((point) => point.elevation)].reverse()
+    );
+    expect(reversed.points.map((point) => point.totalDistance)).toEqual([
+      0, 1000, 2000, 3000, 4000,
+    ]);
+    expect(totalsAreMonotonic(reversed)).toBe(true);
+    expect(displayedKilometres(reversed)).toBe(4);
+    expect(reversed.points.map((point) => point.elevationGain)).toEqual([
+      0, 0, 0, 0, 0,
+    ]);
+    expect(reversed.points.map((point) => point.elevationLoss)).toEqual([
+      0, 0, 150, 0, 0,
+    ]);
+  });
+
+  it("reverses segment order and points so a multi-segment file does not jump", async () => {
+    const first = north(0);
+    const second = north(1);
+    const gap = north(0, START_LON + 1);
+    const gapEnd = north(1, START_LON + 1);
+    const xml = `<gpx><trk><name>Paused</name><trkseg>${trkpt(first.lat, first.lon, 10)}${trkpt(second.lat, second.lon, 20)}</trkseg><trkseg>${trkpt(gap.lat, gap.lon, 30)}${trkpt(gapEnd.lat, gapEnd.lon, 40)}</trkseg></trk></gpx>`;
+    const course = await load(xml, "paused.gpx");
+    const before = structuredClone(course);
+
+    const reversed = reverseCourse(course);
+
+    expect(course).toEqual(before);
+    expect(reversed.segments).toHaveLength(2);
+    expect(reversed.points.map((point) => [point.longitude, point.latitude])).toEqual([
+      [gapEnd.lon, gapEnd.lat],
+      [gap.lon, gap.lat],
+      [second.lon, second.lat],
+      [first.lon, first.lat],
+    ]);
+    expect(reversed.points.map((point) => point.elevation)).toEqual([40, 30, 20, 10]);
+    expect(reversed.points.map((point) => point.distance)).toEqual([0, 1000, 0, 1000]);
+    expect(reversed.points.map((point) => point.totalDistance)).toEqual([
+      0, 1000, 1000, 2000,
+    ]);
+    expect(totalsAreMonotonic(reversed)).toBe(true);
+    expect(displayedKilometres(reversed)).toBe(2);
+    expect(displayedKilometres(course)).toBe(2);
+  });
+
+  it("moves hill-adjusted song kilometres when a climb becomes a descent", async () => {
+    const start = north(0);
+    const middle = north(1);
+    const end = north(2);
+    const xml = `<gpx><trk><name>Start Climb</name><trkseg>${trkpt(start.lat, start.lon, 30)}${trkpt(middle.lat, middle.lon, 180)}${trkpt(end.lat, end.lon, 180)}</trkseg></trk></gpx>`;
+    const course = await load(xml, "start-climb.gpx");
+    const reversed = reverseCourse(course);
+    const pace = 300;
+    const songs: RuniflySong[] = FIXTURE_TRACKS.map((track) => ({
+      key: track.name,
+      originalIndex: 0,
+      name: track.name,
+      artistName: "Fixture Artist",
+      albumName: "Fixture Album",
+      albumArt: "",
+      songDuration: track.duration_ms / 1000,
+      raceTimeFrom: 0,
+      raceTimeTo: 0,
+      lapFrom: 0,
+      lapTo: 0,
+    }));
+
+    const climbed = updateTimingData(
+      songs,
+      pace,
+      timingCurveForCourse(course.points, pace, 6, true)
+    );
+    const descended = updateTimingData(
+      songs,
+      pace,
+      timingCurveForCourse(reversed.points, pace, 6, true)
+    );
+
+    expect(timingCurveForCourse(course.points, pace, 6, true)?.totalElevationGainMetres).toBe(
+      150
+    );
+    expect(timingCurveForCourse(reversed.points, pace, 6, true)).toBeNull();
+    expect(climbed[0].lapTo).toBeLessThan(descended[0].lapTo);
+    expect(descended.map((song) => [song.lapFrom, song.lapTo])).toEqual(
+      updateTimingData(songs, pace).map((song) => [song.lapFrom, song.lapTo])
+    );
+  });
+
+  it("mirrors a missing elevation at the end without inventing a climb", async () => {
+    const start = north(0);
+    const middle = north(1);
+    const end = north(2);
+    const xml = `<gpx><trk><name>Missing End</name><trkseg>${trkpt(start.lat, start.lon, 100)}${trkpt(middle.lat, middle.lon, 100)}${trkpt(end.lat, end.lon)}</trkseg></trk></gpx>`;
+    const course = await load(xml, "missing-end.gpx");
+    const before = structuredClone(course);
+
+    const reversed = reverseCourse(course);
+
+    expect(course).toEqual(before);
+    expect(course.points.map((point) => point.elevation)).toEqual([100, 100, 100]);
+    expect(course.segments[0].map((point) => point[2])).toEqual([100, 100, 100]);
+    expect(reversed.points.map((point) => point.elevation)).toEqual([100, 100, 100]);
+    expect(reversed.points.map((point) => point.elevation)).toEqual(
+      [...course.points.map((point) => point.elevation)].reverse()
+    );
+    expect(reversed.points.map((point) => point.elevationGain)).toEqual([0, 0, 0]);
+    expect(timingCurveForCourse(reversed.points, 300, 6, true)).toBeNull();
+  });
+
+  it("mirrors a missing elevation at the start without inventing a climb", async () => {
+    const start = north(0);
+    const middle = north(1);
+    const end = north(2);
+    const xml = `<gpx><trk><name>Missing Start</name><trkseg>${trkpt(start.lat, start.lon)}${trkpt(middle.lat, middle.lon, 50)}${trkpt(end.lat, end.lon, 80)}</trkseg></trk></gpx>`;
+    const course = await load(xml, "missing-start.gpx");
+    const before = structuredClone(course);
+
+    const reversed = reverseCourse(course);
+
+    expect(course).toEqual(before);
+    expect(course.points.map((point) => point.elevation)).toEqual([0, 50, 80]);
+    expect(course.segments[0].map((point) => point[2])).toEqual([0, 50, 80]);
+    expect(reversed.points.map((point) => point.elevation)).toEqual([80, 50, 0]);
+    expect(reversed.points.map((point) => point.elevation)).toEqual(
+      [...course.points.map((point) => point.elevation)].reverse()
+    );
+    expect(reversed.points.map((point) => point.elevationGain)).toEqual([0, 0, 0]);
+    expect(timingCurveForCourse(reversed.points, 300, 6, true)).toBeNull();
   });
 });

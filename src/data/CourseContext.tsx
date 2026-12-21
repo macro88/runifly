@@ -7,7 +7,7 @@ import React, {
   useState,
   ReactNode,
 } from "react";
-import { Gpx, createFakeGpx } from "../utils/gpxUtils";
+import { Gpx, createFakeGpx, reverseCourse } from "../utils/gpxUtils";
 import {
   CLIMB_COST_STORAGE_KEY,
   HILL_ADJUST_STORAGE_KEY,
@@ -34,6 +34,7 @@ interface CourseContextType {
   name: string;
   gpx: Gpx;
   courseFromFile: boolean;
+  reversed: boolean;
   courseElevation: CourseElevation;
   adjustForHills: boolean;
   climbCostSecondsPerMetre: number;
@@ -43,6 +44,7 @@ interface CourseContextType {
   setTargetTime: (targetTime: RaceDuration) => void;
   setName: (name: string) => void;
   setGpx: (gpx: Gpx) => void;
+  setReversed: (on: boolean) => void;
   setAdjustForHills: (on: boolean) => void;
   setClimbCost: (secondsPerMetre: number) => void;
   reset: () => void;
@@ -71,7 +73,8 @@ export const CourseProvider: React.FC<CourseProviderProps> = ({ children }) => {
   // keeps that split: songs see 5s/km, the form still shows its target.
   const [pinnedPace, setPinnedPace] = useState<number | null>(null);
   const [name, setName] = useState<string>(defaultValues.name);
-  const [gpx, setGpx] = useState<Gpx>(defaultValues.gpx);
+  const [sourceGpx, setSourceGpx] = useState<Gpx>(defaultValues.gpx);
+  const [reversed, setReversedState] = useState(false);
   const [climbCostSecondsPerMetre, setClimbCostSecondsPerMetre] = useState(() =>
     parseClimbCost(window.localStorage.getItem(CLIMB_COST_STORAGE_KEY))
   );
@@ -95,8 +98,24 @@ export const CourseProvider: React.FC<CourseProviderProps> = ({ children }) => {
     );
     setDistanceState(defaultValues.distance);
     setName(defaultValues.name);
-    setGpx(defaultValues.gpx);
+    setSourceGpx(defaultValues.gpx);
+    setReversedState(false);
   }, [distance]);
+
+  const setGpx = useCallback((next: Gpx) => {
+    setReversedState(false);
+    setSourceGpx(next);
+  }, []);
+
+  const setReversed = useCallback((on: boolean) => {
+    setReversedState(on);
+  }, []);
+
+  const courseFromFile = sourceGpx !== defaultValues.gpx;
+  const gpx = useMemo(
+    () => (reversed && courseFromFile ? reverseCourse(sourceGpx) : sourceGpx),
+    [courseFromFile, reversed, sourceGpx]
+  );
 
   const pace = pinnedPace ?? calculatePace(targetTime, distance).asSeconds();
   const courseElevation = useMemo(
@@ -146,7 +165,8 @@ export const CourseProvider: React.FC<CourseProviderProps> = ({ children }) => {
       targetTime,
       name,
       gpx,
-      courseFromFile: gpx !== defaultValues.gpx,
+      courseFromFile,
+      reversed: reversed && courseFromFile,
       courseElevation,
       adjustForHills,
       climbCostSecondsPerMetre,
@@ -157,6 +177,7 @@ export const CourseProvider: React.FC<CourseProviderProps> = ({ children }) => {
       setName,
       reset,
       setGpx,
+      setReversed,
       setAdjustForHills,
       setClimbCost,
     }),
@@ -165,15 +186,19 @@ export const CourseProvider: React.FC<CourseProviderProps> = ({ children }) => {
       adjustedRunSeconds,
       climbCostSecondsPerMetre,
       courseElevation,
+      courseFromFile,
       distance,
       gpx,
       hillCurve,
       name,
       pace,
       reset,
+      reversed,
       setAdjustForHills,
       setClimbCost,
       setDistance,
+      setGpx,
+      setReversed,
       setTargetTime,
       targetTime,
     ]
