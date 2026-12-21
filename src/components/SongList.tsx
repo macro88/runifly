@@ -104,6 +104,7 @@ const SongList: React.FC = () => {
       colorText,
       colorTextSecondary,
       fontSizeSM,
+      green8,
     },
   } = theme.useToken();
 
@@ -201,6 +202,7 @@ const SongList: React.FC = () => {
                     borderRadius: borderRadiusSM,
                     lineHeight: "18px",
                     whiteSpace: "nowrap",
+                    color: green8,
                   }}
                 >
                   Finish
@@ -242,6 +244,7 @@ const SongList: React.FC = () => {
     colorText,
     colorTextSecondary,
     fontSizeSM,
+    green8,
     markFinishBorder,
     markers,
   ]);
