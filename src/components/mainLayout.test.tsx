@@ -182,6 +182,74 @@ async function loadFixtureClimb() {
   );
 }
 
+function songRow(name: string): HTMLTableRowElement {
+  const found = [...document.querySelectorAll("tr")].find((row) =>
+    row.textContent?.includes(name)
+  );
+  if (!(found instanceof HTMLTableRowElement)) {
+    throw new Error(`missing song ${name}`);
+  }
+  return found;
+}
+
+function songKmText(name: string): string {
+  const cells = [...songRow(name).querySelectorAll("td")].map((cell) =>
+    (cell.textContent ?? "").replace(/\s+/g, " ").trim()
+  );
+  return cells.find((cell) => /^\d+(\.\d+)? - \d+(\.\d+)?/.test(cell)) ?? "";
+}
+
+async function setNativeInput(input: HTMLInputElement, value: string) {
+  const setter = Object.getOwnPropertyDescriptor(
+    HTMLInputElement.prototype,
+    "value"
+  )?.set;
+  await act(async () => {
+    input.focus();
+    setter?.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+}
+
+async function setDistanceKm(value: string) {
+  const input = document.querySelector('[aria-label="Distance (km)"]');
+  if (!(input instanceof HTMLInputElement)) throw new Error("missing distance");
+  await setNativeInput(input, value);
+  await waitFor(`distance ${value}`, () => input.value === value);
+}
+
+async function setCrossfadeSeconds(value: string) {
+  const input = document.querySelector(
+    '[aria-label="Crossfade in Spotify (seconds)"]'
+  );
+  if (!(input instanceof HTMLInputElement)) throw new Error("missing crossfade");
+  await setNativeInput(input, value);
+  await waitFor(`crossfade ${value}`, () => input.value === value);
+  await act(async () => {
+    input.blur();
+  });
+  await waitFor(
+    `stored crossfade ${value}`,
+    () =>
+      window.localStorage.getItem("runifly-spotify-crossfade-seconds") === value
+  );
+}
+
+function finishBorder(row: HTMLTableRowElement): string {
+  const cell = row.querySelector("td");
+  if (!(cell instanceof HTMLTableCellElement)) throw new Error("missing cell");
+  return cell.style.borderBottom;
+}
+
+function rowLooksDimmed(row: HTMLTableRowElement): boolean {
+  if (row.style.opacity && row.style.opacity !== "1") return true;
+  return [...row.querySelectorAll("td, img, .ant-avatar")].some((node) => {
+    if (!(node instanceof HTMLElement)) return false;
+    return node.style.opacity !== "" && node.style.opacity !== "1";
+  });
+}
+
 describe("formatRunTitle", () => {
   it("joins a course and a playlist, and falls back when either is missing", () => {
     expect(formatRunTitle("Shanghai Marathon", "Mara Run Playlist")).toBe(
@@ -366,5 +434,84 @@ describe("main screen layout", () => {
     expect(document.body.textContent).toContain(COST_HINT);
     expect(hillRow.textContent).not.toContain(HILL_HINT);
     expect(hillRow.textContent).not.toContain(COST_HINT);
+  });
+
+  it("marks the finish song and later spare songs in the KM column", async () => {
+    await mount("http://127.0.0.1:5173/?fixtures=1");
+    await chooseFixturePlaylist();
+    await waitFor("timed songs", () => songKmText("Warm Up").includes(" - "));
+
+    expect(document.body.textContent).not.toContain("Finish");
+    expect(document.body.textContent).not.toContain("After finish");
+
+    await setDistanceKm("1.2");
+    await waitFor("finish marker", () =>
+      songRow("The Climb").textContent?.includes("Finish") ?? false
+    );
+
+    expect(songKmText("The Climb")).toContain("Finish");
+    expect(songRow("The Climb").textContent).toContain("Finish");
+    expect(songRow("Easy Descent").textContent).toContain("After finish");
+    expect(songRow("Warm Up").textContent).not.toContain("Finish");
+    expect(songRow("Warm Up").textContent).not.toContain("After finish");
+    expect(songRow("The Climb").querySelector(".ant-tag")?.textContent).toBe(
+      "Finish"
+    );
+    expect(songRow("Easy Descent").querySelector(".ant-tag")).toBeNull();
+    expect(finishBorder(songRow("The Climb"))).toMatch(/^2px solid /);
+    expect(finishBorder(songRow("Easy Descent"))).toBe("");
+    expect(rowLooksDimmed(songRow("The Climb"))).toBe(false);
+    expect(rowLooksDimmed(songRow("Easy Descent"))).toBe(false);
+    expect(songRow("Easy Descent").style.opacity === "" || songRow("Easy Descent").style.opacity === "1").toBe(true);
+
+    const kmStack = songRow("The Climb").querySelector("td:nth-child(6) div");
+    if (!(kmStack instanceof HTMLElement)) throw new Error("missing KM stack");
+    expect(kmStack.style.display).toBe("flex");
+    expect(kmStack.style.flexDirection).toBe("column");
+    expect(kmStack.style.alignItems).toBe("flex-start");
+    expect(kmStack.style.gap).toBe("2px");
+  });
+
+  it("keeps the finish border off when no spare song follows", async () => {
+    await mount("http://127.0.0.1:5173/?fixtures=1");
+    await chooseFixturePlaylist();
+    await setDistanceKm("1.4");
+    await waitFor("finish without spare", () =>
+      songRow("Easy Descent").textContent?.includes("Finish") ?? false
+    );
+
+    expect(songRow("The Climb").textContent).not.toContain("Finish");
+    expect(document.body.textContent).not.toContain("After finish");
+    expect(finishBorder(songRow("Easy Descent"))).toBe("");
+  });
+
+  it("shows neither marker when the playlist is short of the course", async () => {
+    await mount("http://127.0.0.1:5173/?fixtures=1");
+    await chooseFixturePlaylist();
+    await loadFixtureClimb();
+    await waitFor("short playlist rows", () =>
+      songKmText("Easy Descent").includes(" - ")
+    );
+
+    expect(document.body.textContent).not.toContain("Finish");
+    expect(document.body.textContent).not.toContain("After finish");
+    expect(finishBorder(songRow("Easy Descent"))).toBe("");
+  });
+
+  it("moves the Finish marker when crossfade shifts the kilometres", async () => {
+    await mount("http://127.0.0.1:5173/?fixtures=1");
+    await chooseFixturePlaylist();
+    await setDistanceKm("1.27");
+    await waitFor("finish before crossfade", () =>
+      songRow("The Climb").textContent?.includes("Finish") ?? false
+    );
+    expect(songRow("Easy Descent").textContent).toContain("After finish");
+
+    await setCrossfadeSeconds("12");
+    await waitFor("finish after crossfade", () =>
+      songRow("Easy Descent").textContent?.includes("Finish") ?? false
+    );
+    expect(songRow("The Climb").textContent).not.toContain("Finish");
+    expect(document.body.textContent).not.toContain("After finish");
   });
 });
