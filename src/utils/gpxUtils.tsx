@@ -4,7 +4,10 @@ export type Gpx = {
   name: string;
   points: PointDetail[];
   laps: Lap[];
-  /** Smoothed coordinate chains, one per track segment, track, or route. */
+  /**
+   * Smoothed coordinate chains, one per track segment, track, or route.
+   * Elevations are the values resolved during parse, including carried fills.
+   */
   segments: GeoJsonPoint[][];
 };
 
@@ -286,13 +289,27 @@ function detailsFromSegments(segments: GeoJsonPoint[][]): PointDetail[] {
   return points;
 }
 
+function segmentsWithResolvedElevations(
+  segments: GeoJsonPoint[][],
+  points: PointDetail[]
+): GeoJsonPoint[][] {
+  let index = 0;
+  return segments.map((segment) =>
+    segment.map(([longitude, latitude]) => {
+      const elevation = points[index]?.elevation ?? 0;
+      index += 1;
+      return [longitude, latitude, elevation];
+    })
+  );
+}
+
 function courseFromSegments(name: string, segments: GeoJsonPoint[][]): Gpx {
   const points = detailsFromSegments(segments);
   return {
     name,
     points,
     laps: aggregateLaps(points),
-    segments,
+    segments: segmentsWithResolvedElevations(segments, points),
   };
 }
 

@@ -438,4 +438,46 @@ describe("reverseCourse", () => {
       updateTimingData(songs, pace).map((song) => [song.lapFrom, song.lapTo])
     );
   });
+
+  it("mirrors a missing elevation at the end without inventing a climb", async () => {
+    const start = north(0);
+    const middle = north(1);
+    const end = north(2);
+    const xml = `<gpx><trk><name>Missing End</name><trkseg>${trkpt(start.lat, start.lon, 100)}${trkpt(middle.lat, middle.lon, 100)}${trkpt(end.lat, end.lon)}</trkseg></trk></gpx>`;
+    const course = await load(xml, "missing-end.gpx");
+    const before = structuredClone(course);
+
+    const reversed = reverseCourse(course);
+
+    expect(course).toEqual(before);
+    expect(course.points.map((point) => point.elevation)).toEqual([100, 100, 100]);
+    expect(course.segments[0].map((point) => point[2])).toEqual([100, 100, 100]);
+    expect(reversed.points.map((point) => point.elevation)).toEqual([100, 100, 100]);
+    expect(reversed.points.map((point) => point.elevation)).toEqual(
+      [...course.points.map((point) => point.elevation)].reverse()
+    );
+    expect(reversed.points.map((point) => point.elevationGain)).toEqual([0, 0, 0]);
+    expect(timingCurveForCourse(reversed.points, 300, 6, true)).toBeNull();
+  });
+
+  it("mirrors a missing elevation at the start without inventing a climb", async () => {
+    const start = north(0);
+    const middle = north(1);
+    const end = north(2);
+    const xml = `<gpx><trk><name>Missing Start</name><trkseg>${trkpt(start.lat, start.lon)}${trkpt(middle.lat, middle.lon, 50)}${trkpt(end.lat, end.lon, 80)}</trkseg></trk></gpx>`;
+    const course = await load(xml, "missing-start.gpx");
+    const before = structuredClone(course);
+
+    const reversed = reverseCourse(course);
+
+    expect(course).toEqual(before);
+    expect(course.points.map((point) => point.elevation)).toEqual([0, 50, 80]);
+    expect(course.segments[0].map((point) => point[2])).toEqual([0, 50, 80]);
+    expect(reversed.points.map((point) => point.elevation)).toEqual([80, 50, 0]);
+    expect(reversed.points.map((point) => point.elevation)).toEqual(
+      [...course.points.map((point) => point.elevation)].reverse()
+    );
+    expect(reversed.points.map((point) => point.elevationGain)).toEqual([0, 0, 0]);
+    expect(timingCurveForCourse(reversed.points, 300, 6, true)).toBeNull();
+  });
 });
