@@ -584,7 +584,7 @@ async function waitForKilometres(page, name, expected) {
 
 async function readSongBand(page) {
   return page.evaluate(() => {
-    const svg = document.querySelector(".course-viewer svg");
+    const svg = document.querySelector(".course-viewer svg.elevation-plot");
     const rect = svg && svg.querySelector(".hoveredSongRect");
     const callout = svg && svg.querySelector(".hoveredCallout");
     if (!svg || !rect) return null;
@@ -607,7 +607,7 @@ async function readSongBand(page) {
 
 async function readStartMarks(page) {
   return page.evaluate(() => {
-    const svg = document.querySelector(".course-viewer svg");
+    const svg = document.querySelector(".course-viewer svg.elevation-plot");
     if (!svg) return null;
     const plot = svg.querySelector("g");
     const transform = plot ? plot.getAttribute("transform") || "" : "";

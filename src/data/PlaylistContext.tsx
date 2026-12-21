@@ -35,6 +35,8 @@ interface PlaylistContextType {
   hoveredSong: RuniflySong | undefined;
   //sethoveredSong: (songKey: RuniflySong | null) => void;
   sethoveredSong: Dispatch<SetStateAction<RuniflySong | undefined>>; // Update the type here
+  songJump: { key: string; nonce: number } | null;
+  jumpToSong: (song: RuniflySong) => void;
   reset: () => void;
 
   loading: boolean;
@@ -68,6 +70,8 @@ const PlaylistContext = createContext<PlaylistContextType>({
   setplaylistImage: () => {},
   hoveredSong: undefined,
   sethoveredSong: () => {},
+  songJump: null,
+  jumpToSong: () => {},
   reset: () => {},
   loading: false,
   playlistError: null,
@@ -94,6 +98,10 @@ export const PlaylistProvider: React.FC<PlaylistProviderProps> = ({
   const [playlistOwnerId, setPlaylistOwnerId] = useState<string | undefined>();
   const [playlistCollaborative, setPlaylistCollaborative] = useState(false);
   const [hoveredSong, sethoveredSong] = useState<RuniflySong>();
+  const [songJump, setSongJump] = useState<{
+    key: string;
+    nonce: number;
+  } | null>(null);
   const [syncRequired, setsyncRequired] = useState<boolean>(false);
   const { sdk } = useSpotifyAuth();
   const { pace, hillCurve } = useCourseContext();
@@ -142,6 +150,7 @@ export const PlaylistProvider: React.FC<PlaylistProviderProps> = ({
     setplaylistImage(undefined);
     setplaylistName(defaultValues.playlistName);
     sethoveredSong(undefined);
+    setSongJump(null);
     setsyncRequired(false);
     setSongOverride(null);
   } else if (
@@ -184,9 +193,17 @@ export const PlaylistProvider: React.FC<PlaylistProviderProps> = ({
     [data, fadeSeconds, hillCurve, pace]
   );
 
+  const jumpToSong = useCallback((song: RuniflySong) => {
+    setSongJump((previous) => ({
+      key: song.key,
+      nonce: (previous?.nonce ?? 0) + 1,
+    }));
+  }, []);
+
   const reset = useCallback(() => {
     setplaylistKey(defaultValues.playlistKey);
     sethoveredSong(defaultValues.hoveredSong);
+    setSongJump(null);
     setSongOverride({ source: data, pace, hillCurve, songs: [] });
     setsyncRequired(false);
     setplaylistImage(undefined);
@@ -200,6 +217,8 @@ export const PlaylistProvider: React.FC<PlaylistProviderProps> = ({
     () => ({
       playlistKey,
       hoveredSong,
+      songJump,
+      jumpToSong,
       syncRequired,
       snapshotId,
       playlistName,
@@ -223,6 +242,8 @@ export const PlaylistProvider: React.FC<PlaylistProviderProps> = ({
     [
       crossfadeSeconds,
       hoveredSong,
+      jumpToSong,
+      songJump,
       setCrossfadeSeconds,
       loading,
       playlistImage,

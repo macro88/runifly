@@ -1,5 +1,6 @@
 import React, { useRef, useState } from "react";
-import { Card } from "antd";
+import { UploadOutlined } from "@ant-design/icons";
+import { Button, Card, theme } from "antd";
 import { ElevationGraph } from "./ElevationGraph";
 
 import { parseFile, totalDistance } from "../utils/gpxUtils";
@@ -13,13 +14,16 @@ const CourseViewer: React.FC<CourseViewerProps> = ({ onFileDrop }) => {
   const [isDragging, setIsDragging] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { gpx, setDistance, setName, setGpx } = useCourseContext();
+  const {
+    token: { borderRadiusLG, colorPrimary },
+  } = theme.useToken();
 
-  const handleDragEnter = (event: React.DragEvent<HTMLButtonElement>) => {
+  const handleDragEnter = (event: React.DragEvent<HTMLDivElement>) => {
     event.preventDefault();
     setIsDragging(true);
   };
 
-  const handleDragLeave = (event: React.DragEvent<HTMLButtonElement>) => {
+  const handleDragLeave = (event: React.DragEvent<HTMLDivElement>) => {
     event.preventDefault();
     setIsDragging(false);
   };
@@ -41,7 +45,7 @@ const CourseViewer: React.FC<CourseViewerProps> = ({ onFileDrop }) => {
     if (onFileDrop) onFileDrop(file);
   };
 
-  const handleDrop = async (event: React.DragEvent<HTMLButtonElement>) => {
+  const handleDrop = async (event: React.DragEvent<HTMLDivElement>) => {
     event.preventDefault();
     setIsDragging(false);
 
@@ -67,33 +71,45 @@ const CourseViewer: React.FC<CourseViewerProps> = ({ onFileDrop }) => {
         aria-label="Course GPX file"
         multiple={false}
       />
-      <button
-        type="button"
+      <div
         className={`course-viewer ${isDragging ? "dragging" : ""}`}
         onDragEnter={handleDragEnter}
         onDragOver={handleDragEnter}
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
-        onClick={handleClick}
         style={{
           width: "100%",
-          height: "200px",
-          padding: 0,
-          border: "none",
-          background: "transparent",
-          color: "inherit",
-          font: "inherit",
-          textAlign: "left",
-          display: "block",
-          cursor: "inherit",
+          border: isDragging
+            ? `2px dashed ${colorPrimary}`
+            : "2px solid transparent",
+          borderRadius: borderRadiusLG,
+          boxSizing: "border-box",
+          transition: "none",
         }}
       >
         {gpx && (
-          <Card>
-            <ElevationGraph />
+          <Card
+            size="small"
+            extra={
+              <Button
+                size="small"
+                icon={<UploadOutlined />}
+                onClick={handleClick}
+              >
+                Load GPX
+              </Button>
+            }
+            styles={{
+              header: { minHeight: 36, padding: "4px 12px" },
+              body: { padding: 12 },
+            }}
+          >
+            <div style={{ height: 176 }}>
+              <ElevationGraph />
+            </div>
           </Card>
         )}
-      </button>
+      </div>
     </div>
   );
 };

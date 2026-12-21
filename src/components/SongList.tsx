@@ -20,6 +20,10 @@ import {
 } from "../data/finishSongs";
 import { usePlaylistContext } from "../data/PlaylistContext";
 import { RuniflySong } from "../hooks/useSpotifyPlaylist";
+import {
+  songJumpRowClass,
+  useSongJumpHighlight,
+} from "./songJumpHighlight";
 
 function formatTimeFromSeconds(seconds: number) {
   const hours = Math.floor(seconds / 3600);
@@ -94,12 +98,20 @@ const Row = ({ children, ...props }: RowProps) => {
 };
 
 const SongList: React.FC = () => {
-  const { sethoveredSong, hoveredSong, songs, loading, updateSongOrder } =
-    usePlaylistContext();
+  const {
+    sethoveredSong,
+    hoveredSong,
+    songs,
+    loading,
+    updateSongOrder,
+    songJump,
+  } = usePlaylistContext();
   const { distance } = useCourseContext();
   const {
     token: {
       borderRadiusSM,
+      colorPrimary,
+      colorPrimaryBg,
       colorSuccessBorder,
       colorText,
       colorTextSecondary,
@@ -263,6 +275,10 @@ const SongList: React.FC = () => {
   const [tableHeight, setTableHeight] = useState(400);
   // ref is the Table ref.
   const tableRef = useRef<HTMLDivElement>(null);
+  const { jumpHighlight, clearJumpHighlight } = useSongJumpHighlight(
+    songJump,
+    tableRef
+  );
 
   useLayoutEffect(() => {
     const node = tableRef.current;
@@ -274,8 +290,18 @@ const SongList: React.FC = () => {
   }, [songs]);
 
   return (
-    <div ref={tableRef}>
-      <DndContext modifiers={[restrictToVerticalAxis]} onDragEnd={onDragEnd}>
+    <div
+      ref={tableRef}
+      style={{
+        ["--song-jump-bg" as string]: colorPrimaryBg,
+        ["--song-jump-accent" as string]: colorPrimary,
+      }}
+    >
+      <DndContext
+        modifiers={[restrictToVerticalAxis]}
+        onDragStart={clearJumpHighlight}
+        onDragEnd={onDragEnd}
+      >
         <SortableContext
           // rowKey array
           items={songs.map((i) => i.key)}
@@ -295,8 +321,11 @@ const SongList: React.FC = () => {
                 onMouseLeave: () => {
                   sethoveredSong(undefined);
                 },
-                className:
-                  record.key === hoveredSong?.key ? "ant-table-row-hover" : "",
+                className: songJumpRowClass(
+                  record.key,
+                  hoveredSong?.key,
+                  jumpHighlight
+                ),
                 style: { opacity: 1 },
               };
             }}

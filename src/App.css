@@ -2,3 +2,52 @@
     background-color: #1d1d1d; 
     
   }
+
+.visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
+
+.elevation-chart:focus {
+  outline: none;
+}
+
+.elevation-chart:focus-visible {
+  outline: 2px solid var(--chart-focus);
+  outline-offset: 2px;
+  transition: none;
+}
+
+.song-jump-highlight > td {
+  background-color: var(--song-jump-bg);
+  transition: background-color 320ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.song-jump-highlight > td:first-child {
+  box-shadow: inset 3px 0 0 var(--song-jump-accent);
+  transition:
+    background-color 320ms cubic-bezier(0.23, 1, 0.32, 1),
+    box-shadow 320ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.song-jump-highlight.song-jump-fade > td {
+  background-color: transparent;
+}
+
+.song-jump-highlight.song-jump-fade > td:first-child {
+  box-shadow: inset 3px 0 0 transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .song-jump-highlight > td,
+  .song-jump-highlight > td:first-child {
+    transition: none;
+  }
+}
