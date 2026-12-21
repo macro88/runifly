@@ -9,66 +9,17 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import React, { useLayoutEffect, useRef, useState } from "react";
-import { Avatar, Space, Table } from "antd";
+import React, { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Avatar, Space, Table, Tag, theme } from "antd";
 import type { ColumnsType } from "antd/es/table";
+import { useCourseContext } from "../data/CourseContext";
+import {
+  finishMarkers,
+  spareSongsFollowFinish,
+  type FinishMarker,
+} from "../data/finishSongs";
 import { usePlaylistContext } from "../data/PlaylistContext";
 import { RuniflySong } from "../hooks/useSpotifyPlaylist";
-
-const columns: ColumnsType<RuniflySong> = [
-  {
-    key: "sort",
-    width: 50,
-  },
-  {
-    title: "#",
-    dataIndex: "index",
-    render: (_: unknown, __: RuniflySong, index: number) => index + 1,
-    width: 50,
-  },
-  {
-    title: "Title",
-    dataIndex: "name",
-    ellipsis: true,
-    render: (name: string, record: RuniflySong) => (
-      <Space>
-        <Avatar shape="square" src={record.albumArt}></Avatar>
-        <Space orientation="vertical" size={0}>
-          <strong>{name}</strong>
-          {record.artistName}
-        </Space>
-      </Space>
-    ),
-  },
-  {
-    title: "Album",
-    dataIndex: "albumName",
-    ellipsis: true,
-  },
-  {
-    title: "Song Time",
-    dataIndex: "songDuration", //ms
-    render: (songDuration: number) => formatTimeFromSeconds(songDuration),
-    width: 100,
-  },
-  {
-    title: "KM",
-    dataIndex: "lapFrom",
-    render: (lapFrom: number, record: RuniflySong) => {
-      return lapFrom + " - " + record.lapTo;
-    },
-    width: 130,
-  },
-  {
-    title: "Race Time",
-
-    render: (record: RuniflySong) =>
-      `${formatTimeFromSeconds(record.raceTimeFrom)} - ${formatTimeFromSeconds(
-        record.raceTimeTo
-      )}`,
-    width: 120,
-  },
-];
 
 function formatTimeFromSeconds(seconds: number) {
   const hours = Math.floor(seconds / 3600);
@@ -85,6 +36,14 @@ function formatTimeFromSeconds(seconds: number) {
   timeString += `${Math.round(remainingSeconds).toString().padStart(2, "0")}`;
 
   return timeString;
+}
+
+function finishCellBorder(
+  markFinishBorder: boolean,
+  colorSuccessBorder: string
+): { style?: React.CSSProperties } {
+  if (!markFinishBorder) return {};
+  return { style: { borderBottom: `2px solid ${colorSuccessBorder}` } };
 }
 
 interface RowProps extends React.HTMLAttributes<HTMLTableRowElement> {
@@ -137,6 +96,155 @@ const Row = ({ children, ...props }: RowProps) => {
 const SongList: React.FC = () => {
   const { sethoveredSong, hoveredSong, songs, loading, updateSongOrder } =
     usePlaylistContext();
+  const { distance } = useCourseContext();
+  const {
+    token: {
+      borderRadiusSM,
+      colorSuccessBorder,
+      colorText,
+      colorTextSecondary,
+      fontSizeSM,
+    },
+  } = theme.useToken();
+
+  const markers = useMemo(
+    () => finishMarkers(songs, distance),
+    [distance, songs]
+  );
+  const markFinishBorder = spareSongsFollowFinish(markers);
+
+  const columns: ColumnsType<RuniflySong> = useMemo(() => {
+    const finishBorder = (index?: number) =>
+      finishCellBorder(
+        markFinishBorder && markers[index ?? -1] === "finish",
+        colorSuccessBorder
+      );
+
+    return [
+      {
+        key: "sort",
+        width: 50,
+        onCell: (_record, index) => finishBorder(index),
+      },
+      {
+        title: "#",
+        dataIndex: "index",
+        render: (_: unknown, __: RuniflySong, index: number) => index + 1,
+        width: 50,
+        onCell: (_record, index) => finishBorder(index),
+      },
+      {
+        title: "Title",
+        dataIndex: "name",
+        ellipsis: true,
+        onCell: (_record, index) => finishBorder(index),
+        render: (name: string, record: RuniflySong) => (
+          <Space>
+            <Avatar shape="square" src={record.albumArt}></Avatar>
+            <Space orientation="vertical" size={0}>
+              <strong>{name}</strong>
+              {record.artistName}
+            </Space>
+          </Space>
+        ),
+      },
+      {
+        title: "Album",
+        dataIndex: "albumName",
+        ellipsis: true,
+        onCell: (_record, index) => finishBorder(index),
+        render: (albumName: string) => (
+          <span style={{ color: colorText }}>{albumName}</span>
+        ),
+      },
+      {
+        title: "Song Time",
+        dataIndex: "songDuration", //ms
+        render: (songDuration: number) => (
+          <span style={{ color: colorText }}>
+            {formatTimeFromSeconds(songDuration)}
+          </span>
+        ),
+        width: 100,
+        onCell: (_record, index) => finishBorder(index),
+      },
+      {
+        title: "KM",
+        dataIndex: "lapFrom",
+        width: 130,
+        onCell: (_record, index) => finishBorder(index),
+        render: (lapFrom: number, record: RuniflySong, index: number) => {
+          const marker: FinishMarker | null = markers[index] ?? null;
+          return (
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "flex-start",
+                gap: 2,
+              }}
+            >
+              <span
+                style={{
+                  color: colorText,
+                  fontVariantNumeric: "tabular-nums",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {lapFrom + " - " + record.lapTo}
+              </span>
+              {marker === "finish" && (
+                <Tag
+                  color="success"
+                  style={{
+                    marginInlineEnd: 0,
+                    borderRadius: borderRadiusSM,
+                    lineHeight: "18px",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  Finish
+                </Tag>
+              )}
+              {marker === "after-finish" && (
+                <span
+                  style={{
+                    color: colorTextSecondary,
+                    fontSize: fontSizeSM,
+                    lineHeight: 1.3,
+                    letterSpacing: "normal",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  After finish
+                </span>
+              )}
+            </div>
+          );
+        },
+      },
+      {
+        title: "Race Time",
+        render: (record: RuniflySong) => (
+          <span style={{ color: colorText }}>
+            {`${formatTimeFromSeconds(record.raceTimeFrom)} - ${formatTimeFromSeconds(
+              record.raceTimeTo
+            )}`}
+          </span>
+        ),
+        width: 120,
+        onCell: (_record, index) => finishBorder(index),
+      },
+    ];
+  }, [
+    borderRadiusSM,
+    colorSuccessBorder,
+    colorText,
+    colorTextSecondary,
+    fontSizeSM,
+    markFinishBorder,
+    markers,
+  ]);
 
   const onDragEnd = ({ active, over }: DragEndEvent) => {
     if (active.id !== over?.id) {
@@ -186,6 +294,7 @@ const SongList: React.FC = () => {
                 },
                 className:
                   record.key === hoveredSong?.key ? "ant-table-row-hover" : "",
+                style: { opacity: 1 },
               };
             }}
             rowKey="key"
