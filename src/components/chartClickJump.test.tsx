@@ -487,6 +487,8 @@ describe("chart click jump", () => {
     expect(songRow("The Climb").classList.contains("song-jump-highlight")).toBe(
       false
     );
+    expect(cellTransition("The Climb")).toBe("none");
+    expect(cellTransition("The Climb", true)).toBe("none");
 
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 1200));
@@ -504,6 +506,8 @@ describe("chart click jump", () => {
       () => !songRow("Warm Up").classList.contains("song-jump-highlight"),
       400
     );
+    expect(cellTransition("Warm Up")).toBe("none");
+    expect(cellTransition("Warm Up", true)).toBe("none");
   }, 15000);
 
   it("uses instant scroll and a 0ms clear when reduced motion is preferred", async () => {
@@ -520,7 +524,7 @@ describe("chart click jump", () => {
     ).toEqual({ block: "center", behavior: "auto" });
     expect(stylesheetText()).toContain("prefers-reduced-motion: reduce");
     expect(stylesheetText()).toContain(
-      ".ant-table-wrapper .ant-table-tbody > tr.song-jump-highlight > td"
+      ".ant-table-wrapper .ant-table-container .ant-table-tbody > tr > td"
     );
     expect(cellTransition("The Climb")).toBe("none");
     expect(cellTransition("The Climb", true)).toBe("none");
@@ -536,6 +540,8 @@ describe("chart click jump", () => {
     expect(songRow("The Climb").classList.contains("song-jump-fade")).toBe(
       false
     );
+    expect(cellTransition("The Climb")).toBe("none");
+    expect(cellTransition("The Climb", true)).toBe("none");
   });
 
   it("clears the highlight when a row drag starts and drops timers on unmount", async () => {
@@ -569,6 +575,8 @@ describe("chart click jump", () => {
       () => !songRow("The Climb").classList.contains("song-jump-highlight"),
       500
     );
+    expect(cellTransition("The Climb")).toBe("none");
+    expect(cellTransition("The Climb", true)).toBe("none");
     await act(async () => {
       document.dispatchEvent(
         new PointerEvent("pointerup", {
