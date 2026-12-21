@@ -1,5 +1,6 @@
 import { Alert, Col, Row, Space, Image, Layout, theme } from "antd";
 import HillTiming from "./HillTiming";
+import ReverseCourse from "./ReverseCourse";
 import TargetTimePace from "./TargetTimePace";
 import CourseViewer from "./CourseViewer";
 import SongList from "./SongList";
@@ -47,7 +48,17 @@ const PlayListManager = () => {
                 style={{ width: "100%" }}
               >
                 <TargetTimePace />
-                <HillTiming />
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 16,
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <ReverseCourse />
+                  <HillTiming />
+                </div>
               </Space>
             </Col>
             <Col>
